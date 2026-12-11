@@ -1,0 +1,48 @@
+name: RapidDispatch checks
+on:
+  push:
+  pull_request:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rapiddispatch
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: dispatch
+          POSTGRES_PASSWORD: dispatch
+          POSTGRES_DB: rapiddispatch
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U dispatch -d rapiddispatch"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://dispatch:dispatch@localhost:5432/rapiddispatch
+      TEST_DATABASE_URL: postgresql://dispatch:dispatch@localhost:5432/rapiddispatch_test
+      CRON_SECRET: ci-test-secret
+      PLAYWRIGHT_SERVER_COMMAND: npm start -- --hostname 127.0.0.1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: rapiddispatch/package-lock.json
+      - run: npm ci
+      - run: npm run lint && npm run typecheck && npm run format:check
+      - run: npm run test:coverage
+      - run: PGPASSWORD=dispatch psql -h localhost -U dispatch -d rapiddispatch -c 'CREATE DATABASE rapiddispatch_test;'
+      - run: npm run test:integration
+      - run: npm run db:migrate && npm run db:seed -- --demo
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-test-results
+          path: rapiddispatch/test-results

@@ -26,6 +26,9 @@ describe("ambulance selection", () => {
     expect(rankAvailableAmbulances([near, far], pickup, "critical")[0]).toEqual(
       far,
     );
+    expect(rankAvailableAmbulances([far, near], pickup, "critical")[0]).toEqual(
+      far,
+    );
   });
   it("chooses the nearest ALS among several ALS vehicles", () => {
     const closestAls = { ...near, id: "c", type: "ALS" as const };

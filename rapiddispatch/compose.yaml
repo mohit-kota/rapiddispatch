@@ -1,0 +1,64 @@
+name: rapiddispatch
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: dispatch
+      POSTGRES_PASSWORD: dispatch
+      POSTGRES_DB: rapiddispatch
+    ports:
+      - "127.0.0.1:54329:5432"
+    volumes:
+      - dispatch-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dispatch -d rapiddispatch"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  setup:
+    build:
+      context: .
+      target: tools
+    environment:
+      DATABASE_URL: postgresql://dispatch:dispatch@db:5432/rapiddispatch
+    command: ["sh", "-c", "npm run db:migrate && npm run db:seed -- --demo"]
+    depends_on:
+      db:
+        condition: service_healthy
+  app:
+    build:
+      context: .
+      target: runner
+    environment:
+      DATABASE_URL: postgresql://dispatch:dispatch@db:5432/rapiddispatch
+      NOTIFICATION_MODE: worker
+      HOSTNAME: 0.0.0.0
+    ports:
+      - "3000:3000"
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  worker:
+    build:
+      context: .
+      target: tools
+    environment:
+      DATABASE_URL: postgresql://dispatch:dispatch@db:5432/rapiddispatch
+    command: ["npm", "run", "worker"]
+    init: true
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+volumes:
+  dispatch-data:

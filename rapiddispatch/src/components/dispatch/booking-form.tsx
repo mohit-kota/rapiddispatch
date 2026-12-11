@@ -174,7 +174,7 @@ export function BookingForm({
                 id="phone"
                 name="phone"
                 type="tel"
-                placeholder="+91 9000000000"
+                placeholder="+919000000000"
                 className="mt-2"
                 aria-invalid={!!errors.phone}
                 aria-describedby="phone-error"

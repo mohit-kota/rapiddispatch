@@ -1,0 +1,248 @@
+import { expect, test } from "@playwright/test";
+
+test("dispatcher can create, assign and complete an ambulance trip", async ({
+  page,
+}) => {
+  const patient = `Journey Demo ${Date.now()}`;
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "Dispatch overview" }),
+  ).toBeVisible();
+  await expect(page.getByText("Live updates", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "New booking", exact: true }).click();
+  await page.getByLabel("Patient name", { exact: true }).fill(patient);
+  await page.getByLabel("Phone number", { exact: true }).fill("+919000000111");
+  await page.getByLabel("Priority", { exact: true }).click();
+  await page
+    .getByRole("option", { name: "Critical — immediate response", exact: true })
+    .click();
+  await page.getByLabel("Area", { exact: true }).click();
+  await page
+    .getByRole("option", { name: "Jubilee Hills", exact: true })
+    .click();
+  await page
+    .getByLabel("Destination hospital", { exact: true })
+    .fill("Demo Test Hospital");
+  await page
+    .getByRole("button", { name: "Create booking", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const card = page.getByTestId("booking-card").filter({ hasText: patient });
+  await expect(card).toBeVisible();
+  await card
+    .getByRole("button", { name: "Assign nearest", exact: true })
+    .click();
+  await expect(card.getByText("ALS", { exact: true })).toBeVisible();
+  for (const action of [
+    "Start response",
+    "Arrived at pickup",
+    "Depart for hospital",
+    "Complete trip",
+  ]) {
+    await card.getByRole("button", { name: action, exact: true }).click();
+  }
+  await expect(card).toHaveCount(0);
+  await page.getByRole("button", { name: "Trip history", exact: true }).click();
+  const historicalCard = page
+    .getByTestId("booking-card")
+    .filter({ hasText: patient });
+  await expect(
+    page.getByRole("heading", { name: "Past bookings" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Completed", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  // Wait for the completed filter to replace the active board before paging.
+  await expect(
+    page.getByRole("button", { name: "View trip", exact: true }).first(),
+  ).toBeVisible();
+  while (
+    !(await historicalCard.isVisible()) &&
+    (await page
+      .getByRole("button", { name: "Next page", exact: true })
+      .isEnabled())
+  ) {
+    const previousFirstId = await page
+      .getByTestId("booking-card")
+      .first()
+      .getByRole("button")
+      .first()
+      .textContent();
+    await page.getByRole("button", { name: "Next page", exact: true }).click();
+    await expect(
+      page.getByTestId("booking-card").first().getByRole("button").first(),
+    ).not.toHaveText(previousFirstId ?? "");
+  }
+  await expect(historicalCard).toBeVisible();
+  await page.getByRole("button", { name: patient, exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Trip timeline", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("dialog")
+      .getByRole("listitem")
+      .filter({ hasText: "Completed" }),
+  ).toBeVisible();
+});
+
+test("booking form validates missing data and supports cancellation", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "New booking", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Create booking", exact: true })
+    .click();
+  await expect(
+    page.getByLabel("Patient name", { exact: true }),
+  ).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  const patient = `Cancel Demo ${Date.now()}`;
+  const response = await request.post("/api/bookings", {
+    data: {
+      patientName: patient,
+      phone: "+919000000222",
+      pickup: { latitude: 17.43, longitude: 78.4 },
+      pickupLabel: "Demo pickup",
+      destinationHospital: "Demo Hospital",
+      priority: "critical",
+    },
+  });
+  expect(response.status()).toBe(201);
+  const booking = await response.json();
+  await page
+    .getByRole("button", { name: "Refresh bookings", exact: true })
+    .click();
+  await page.getByRole("button", { name: patient, exact: true }).click();
+  await page
+    .getByRole("button", { name: "Cancel booking", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Confirm cancellation", exact: true })
+    .click();
+  await expect(
+    page
+      .getByRole("dialog")
+      .getByRole("listitem")
+      .filter({ hasText: "Cancelled" }),
+  ).toBeVisible();
+  expect(
+    (await (await request.get(`/api/bookings/${booking.id}`)).json()).status,
+  ).toBe("cancelled");
+});
+
+test("board picks up another dispatcher's changes without reloading", async ({
+  page,
+  request,
+}) => {
+  const patient = `Polling Demo ${Date.now()}`;
+  const response = await request.post("/api/bookings", {
+    data: {
+      patientName: patient,
+      phone: "+919000000333",
+      pickup: { latitude: 17.43, longitude: 78.4 },
+      destinationHospital: "Demo Hospital",
+      priority: "critical",
+    },
+  });
+  const booking = await response.json();
+  await page.goto("/");
+  const card = page.getByTestId("booking-card").filter({ hasText: patient });
+  await expect(card).toBeVisible();
+  expect((await request.post(`/api/bookings/${booking.id}/assign`)).ok()).toBe(
+    true,
+  );
+  await expect(card.getByText("Assigned", { exact: true })).toBeVisible({
+    timeout: 12000,
+  });
+  expect(
+    (
+      await request.patch(`/api/bookings/${booking.id}/status`, {
+        data: { status: "cancelled" },
+      })
+    ).ok(),
+  ).toBe(true);
+});
+
+test("fleet view is usable and the page has no horizontal overflow", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByText("Live updates", { exact: true })).toBeVisible();
+  await page
+    .getByRole("button", { name: "Ambulance fleet", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Your ambulance fleet" }),
+  ).toBeVisible();
+  await expect(page.getByText("TS 09 UA 2101", { exact: true })).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+});
+
+test("REST endpoints reject invalid input, invalid transitions and unauthorized queue access", async ({
+  request,
+}) => {
+  expect((await request.get("/api/health")).status()).toBe(200);
+  expect(
+    (await request.post("/bookings", { data: { patientName: "" } })).status(),
+  ).toBe(400);
+  expect(
+    (
+      await request.post("/api/bookings", {
+        data: "{",
+        headers: { "Content-Type": "application/json" },
+      })
+    ).status(),
+  ).toBe(400);
+  expect((await request.get("/api/bookings?page=0")).status()).toBe(400);
+  expect((await request.get("/api/bookings/not-a-uuid")).status()).toBe(400);
+  expect(
+    (
+      await request.get("/api/bookings/90000000-0000-4000-8000-000000000001")
+    ).status(),
+  ).toBe(404);
+  const unauthorized = await request.get("/api/internal/notifications", {
+    headers: { Authorization: "Bearer wrong" },
+  });
+  // Docker disables this endpoint unless CRON_SECRET is explicitly configured.
+  expect([401, 503]).toContain(unauthorized.status());
+  expect((await request.get("/ambulances")).status()).toBe(200);
+  const created = await request.post("/api/bookings", {
+    data: {
+      patientName: "API Demo",
+      phone: "+919000000444",
+      pickup: { latitude: 17.43, longitude: 78.4 },
+      destinationHospital: "Demo Hospital",
+      priority: "normal",
+    },
+  });
+  const booking = await created.json();
+  expect(
+    (
+      await request.patch(`/api/bookings/${booking.id}/status`, {
+        data: { status: "completed" },
+      })
+    ).status(),
+  ).toBe(409);
+  expect(
+    (
+      await request.patch(`/api/bookings/${booking.id}/status`, {
+        data: { status: "assigned" },
+      })
+    ).status(),
+  ).toBe(409);
+  expect(
+    (
+      await request.patch(`/api/bookings/${booking.id}/status`, {
+        data: { status: "cancelled" },
+      })
+    ).status(),
+  ).toBe(200);
+});
