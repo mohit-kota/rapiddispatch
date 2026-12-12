@@ -1,6 +1,6 @@
 # RapidDispatch
 
-Ambulance booking and dispatch for one city, built for the RED.Health SDE 1 take-home assignment. Next.js App Router supplies both the React dispatcher UI and the Node.js REST API. TypeScript is strict throughout. All seeded patient information is fictional.
+Ambulance booking and dispatch for one city, built for the RED.Health SDE 1 take-home assignment. Next.js App Router supplies both the React dispatcher UI and the Node.js REST API. TypeScript is strict throughout. Prisma ORM handles application persistence. All seeded patient information is fictional.
 
 ## Run everything with Docker
 
@@ -21,7 +21,7 @@ The database is bound only to localhost on port **54329**; LocalStack is bound t
 
 ## Develop locally
 
-Use Node **22.18+ (22.x)**, npm, and Docker:
+Use Node **22.19+ (22.x)**, npm, and Docker:
 
 ```sh
 npm ci
@@ -39,8 +39,9 @@ Run `npm run worker` in a second terminal to consume local SQS messages and log 
 ## Tests and checks
 
 ```sh
-npm run check             # lint, strict TypeScript, unit tests
+npm run check             # lint, strict TypeScript, backend + frontend unit tests
 npm run test:coverage     # backend domain and in-memory queue coverage
+npm run test:frontend     # React component + shared client logic unit tests
 npm run format:check
 npm run build
 ```
@@ -61,7 +62,7 @@ npm run test:e2e
 
 Browser tests run against the seeded development database. They create fictional test trips, complete or cancel them, and leave their history available. Start the database, migrate and seed before running them. Playwright starts Next.js automatically if needed. Both desktop and mobile Chromium are covered. To use an existing Chrome installation, run `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`. Set `PLAYWRIGHT_BASE_URL` and `PLAYWRIGHT_SERVER_COMMAND` to target a different local port or production server.
 
-Verified locally: **96 unit tests**, **23 PostgreSQL integration tests**, **5 real SQS/LocalStack integration tests**, and **10 desktop/mobile browser tests** pass. The domain rules and the in-memory queue/consumer retain full line and branch coverage. The SQS adapter and Lambda handler also have focused unit tests for acknowledgement, failure and partial-batch retry behavior. A local smoke check verified failed SQS publication, later recovery through `after()`, and consumption through the bundled Lambda handler. The SAM template passed static `cfn-lint` validation; it has not been deployed to AWS.
+Verified locally: **121 backend unit tests**, **29 frontend unit tests**, **26 PostgreSQL integration tests**, **5 real SQS/LocalStack integration tests**, and **12 desktop/mobile browser tests** pass. The domain rules and the in-memory queue/consumer retain full line and branch coverage. The SQS adapter and Lambda handler also have focused unit tests for acknowledgement, failure and partial-batch retry behavior. A local smoke check verified failed SQS publication, later recovery through `after()`, and consumption through the bundled Lambda handler. The SAM template passed static `cfn-lint` validation; it has not been deployed to AWS.
 
 Run the real SQS checks after LocalStack is healthy:
 
@@ -184,21 +185,64 @@ The app has no dispatcher authentication because it was not required. This is an
 ## Code map
 
 - `src/lib/domain`: shared types, request schemas, status rules and distance/ranking functions.
-- `src/server/bookings.ts`: transaction boundaries and parameterized SQL for booking operations.
+- `prisma/schema.prisma`, `src/server/db.ts`: generated ORM models and database clients.
+- `src/server/bookings`: booking services, locking repository and response mapping.
+- `src/server/ambulances`, `src/server/reports`: fleet queries and overview/daily reports.
 - `src/server/queue`: queue contract, implementations and consumer.
 - `src/app/api`: thin HTTP handlers with consistent errors.
 - `src/components/dispatch`: booking form, board, details, fleet and data fetching.
 - `db/migrations`, `scripts`: schema, idempotent setup, seed and relay/worker.
 - `localstack`, `infra`: local SQS initialization and the AWS SAM deployment template.
 
-Plain `pg` keeps row-lock behavior visible and avoids an ORM layer for a handful of tables. API logic stays outside Next.js handlers so it can be tested directly against PostgreSQL. There is one app to deploy and no cross-origin configuration.
+Prisma 7 handles CRUD, relations and transaction boundaries through the PostgreSQL driver adapter. Parameterized SQL is limited to row locks and the pickup-time aggregate that Prisma cannot express directly. `prisma/schema.prisma` maps the existing tables; the numbered SQL migrations remain the schema source of truth so existing databases and the partial unique index are preserved. Use `npm run db:migrate` to apply them; do not use `prisma db push` against this schema.
+
+There are no migration resets during this upgrade. Migration 003 adds a nullable ETA and changes priority to a PostgreSQL enum ordered critical/urgent/normal, so pagination remains ordered in the database. Existing bookings and notification records are preserved. API logic stays outside Next.js handlers and is exercised against a dedicated PostgreSQL test database. There is one Next.js app to deploy and no cross-origin configuration.
+
+## API documentation
+
+Open **`/docs`** for the Fumadocs API reference with request/response schemas and an interactive playground. The machine-readable **OpenAPI 3.2** contract is at `/api/openapi`. Request schemas come from the same Zod definitions used for validation; contract tests check required fields, and integration tests validate actual responses against response schemas. The playground targets this deployment and can create/change demo records.
+
+Bonus examples:
+
+```sh
+curl 'http://localhost:3000/api/reports/daily?date=2026-12-12'
+```
+
+The daily endpoint defaults to today in **Asia/Kolkata**. It counts each booking's current status for bookings created during that IST calendar day; average requested-to-pickup time excludes bookings that never reached pickup. Assignment returns persisted `distanceKm` and `etaMinutes`. The details panel labels the ETA as a demo estimate.
+
+## Cross-check decisions
+
+### Frontend and backend tests
+
+Backend unit tests isolate state transitions, ranking/ETA, validation, errors, report dates, queues, Lambda and the OpenAPI contract. Frontend unit tests use React Testing Library and jsdom for form validation, action eligibility, cancellation, pagination and HTTP failures. Database-attached tests are **integration tests**, run separately against a guarded `_test` database; they cover the Prisma service, real locks, constraints, rollback and reporting boundaries. The browser suite verifies the combined application on desktop and mobile.
+
+### Queue resilience and circuit breaker
+
+A custom circuit breaker is not included. The AWS SDK uses explicit **standard retries, three total attempts, a 2-second connection timeout and a 15-second request timeout** (longer than the consumer's 10-second long poll). Standard retries provide exponential backoff/jitter and a retry quota; the quota suppresses retries, not every first request. See [AWS retry behavior](https://docs.aws.amazon.com/sdkref/latest/guide/feature-retry-behavior.html).
+
+Booking writes are decoupled from SQS by the transactional outbox. Consumer failures use SQS visibility retries and the DLQ. These protections fit the assignment. An in-memory circuit breaker would reset across Vercel instances and would not be shared outage protection. Add a shared breaker or longer worker backoff if sustained outages and measured traffic justify it.
+
+### Real-time sockets
+
+The board keeps five-second polling with refresh on focus and immediate revalidation after mutations. The assignment explicitly permits polling. Sockets are unnecessary for this board's current requirements; they would become useful for live GPS or stricter instant-update requirements. This is a scope choice: [Vercel now supports WebSockets](https://vercel.com/changelog/websocket-support-is-now-generally-available).
+
+### Global errors
+
+All mutation/query handlers use the central `route()` wrapper: input errors map to 400, domain/concurrency errors to 409, missing records to 404, and known dependency failures to 503. Unexpected errors return a generic 500; details remain in server logs with an `X-Request-ID` correlation value. The frontend shares one HTTP error normalizer, retains field errors, handles network/non-JSON failures, and uses route/global Next.js error boundaries with retry controls. Worker failures are logged and retried without acknowledging failed messages.
+
+### Bonus status
+
+- SQS-triggered Lambda consumer and SAM infrastructure: implemented, bundled and statically validated; not cloud-deployed.
+- Daily bookings-per-status and average pickup endpoint: implemented and tested with IST day boundaries.
+- Simple assignment ETA: implemented, persisted and labelled as an estimate.
+- Vercel frontend/API deployment: prepared for import as requested; deployment and a recording remain for submission preparation.
 
 ## Known gaps and next improvements
 
 - Add dispatcher authentication, authorization, audit identity and rate limiting before any real use.
 - Add real SMS delivery with event-ID deduplication, outbox publication backoff and DLQ monitoring/redrive operations.
-- Fleet positions are seeded; road routing, GPS updates and ETA are outside the core scope.
-- The summary is all-time, not the optional daily-report endpoint. The SQS/Lambda template is included but has not been deployed to AWS. No screen recording is included.
+- Fleet positions are seeded. ETA uses an assumed 25 km/h; road routing, live GPS and traffic are outside scope.
+- Overview metrics are all-time; the separate daily endpoint uses IST creation-day cohorts. The SQS/Lambda template is included but has not been deployed to AWS. No screen recording is included.
 - Polling is intentionally simple; cursor pagination and push updates would suit a larger dispatch operation.
 - Keep the hosted database near the Vercel execution region and monitor connection limits before scaling.
 
@@ -211,4 +255,5 @@ Plain `pg` keeps row-lock behavior visible and avoids an ORM layer for a handful
 5. Automated checks caught type mismatches and a React polling-hook issue; the implementation was corrected.
 6. Database concurrency tests checked the locking strategy instead of relying on mocked assignment behavior.
 7. Codex replaced the custom database queue with SQS/LocalStack, preserving publication safety through a transactional outbox.
-8. The candidate must review the code and describe their own corrections and decisions honestly before submission.
+8. Codex added Prisma, frontend unit tests, centralized error coverage, Fumadocs/OpenAPI, daily reporting and ETA tests.
+9. The candidate must review the code and describe their own corrections and decisions honestly before submission.

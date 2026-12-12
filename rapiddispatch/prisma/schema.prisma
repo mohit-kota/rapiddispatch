@@ -1,0 +1,70 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Ambulance {
+  id            String    @id @db.Uuid
+  vehicleNumber String    @unique @map("vehicle_number")
+  type          String
+  latitude      Float
+  longitude     Float
+  status        String    @default("available")
+  bookings      Booking[]
+
+  @@map("ambulances")
+}
+
+enum Priority {
+  critical
+  urgent
+  normal
+
+  @@map("booking_priority")
+}
+
+model Booking {
+  id                  String         @id @db.Uuid
+  patientName         String         @map("patient_name")
+  phone               String
+  pickupLatitude      Float          @map("pickup_latitude")
+  pickupLongitude     Float          @map("pickup_longitude")
+  pickupLabel         String         @default("") @map("pickup_label")
+  destinationHospital String         @map("destination_hospital")
+  priority            Priority
+  status              String         @default("requested")
+  assignedAmbulanceId String?        @map("assigned_ambulance_id") @db.Uuid
+  assignedAmbulance   Ambulance?     @relation(fields: [assignedAmbulanceId], references: [id])
+  distanceKm          Float?         @map("distance_km")
+  etaMinutes          Int?           @map("eta_minutes")
+  createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime       @default(now()) @map("updated_at") @db.Timestamptz(6)
+  history             StatusChange[]
+
+  @@index([status, priority, createdAt(sort: Desc)], map: "bookings_status_priority")
+  @@map("bookings")
+}
+
+model StatusChange {
+  id        BigInt   @id @default(autoincrement())
+  bookingId String   @map("booking_id") @db.Uuid
+  booking   Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  status    String
+  changedAt DateTime @default(now()) @map("changed_at") @db.Timestamptz(6)
+
+  @@index([bookingId, id], map: "history_booking")
+  @@map("booking_status_history")
+}
+
+model NotificationOutbox {
+  id          String    @id @db.Uuid
+  payload     Json
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(6)
+
+  @@map("notification_outbox")
+}

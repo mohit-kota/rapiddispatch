@@ -9,3 +9,5 @@ playwright-report
 
 dist/
 .aws-sam/
+
+src/generated/

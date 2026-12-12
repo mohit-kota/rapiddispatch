@@ -246,3 +246,37 @@ test("REST endpoints reject invalid input, invalid transitions and unauthorized 
     ).status(),
   ).toBe(200);
 });
+
+test("API reference renders and bonus endpoints follow the published contract", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/docs");
+  await expect(
+    page.getByRole("heading", {
+      name: "RapidDispatch API reference",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("heading", { name: "Create a booking", exact: true })
+      .first(),
+  ).toBeVisible();
+  const spec = await request.get("/api/openapi");
+  expect(spec.ok()).toBe(true);
+  expect((await spec.json()).paths).toHaveProperty("/reports/daily");
+  const report = await request.get("/api/reports/daily?date=2026-12-12");
+  expect(report.ok()).toBe(true);
+  expect(await report.json()).toMatchObject({
+    date: "2026-12-12",
+    timezone: "Asia/Kolkata",
+  });
+  expect(
+    (await request.get("/api/reports/daily?date=2026-02-30")).status(),
+  ).toBe(400);
+  const failure = await request.get("/api/bookings/not-a-uuid");
+  expect((await failure.json()).requestId).toBe(
+    failure.headers()["x-request-id"],
+  );
+});

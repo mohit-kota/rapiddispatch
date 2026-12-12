@@ -1,5 +1,5 @@
-import type { Pool, PoolClient } from "pg";
-import { transaction } from "../db";
+import type { Prisma } from "@/generated/prisma/client";
+import type { Database } from "../db";
 import {
   notificationEventSchema,
   type NotificationEvent,
@@ -7,33 +7,32 @@ import {
 } from "./queue";
 
 export async function recordNotification(
-  client: PoolClient,
+  tx: Prisma.TransactionClient,
   event: NotificationEvent,
 ): Promise<void> {
-  await client.query(
-    "INSERT INTO notification_outbox (id, payload) VALUES ($1, $2)",
-    [event.id, event],
-  );
+  await tx.notificationOutbox.create({
+    data: { id: event.id, payload: event },
+  });
 }
-
 export async function publishOutbox(
-  pool: Pool,
+  db: Database,
   queue: NotificationQueue,
   limit = 25,
 ): Promise<number> {
-  return transaction(pool, async (client) => {
-    const { rows } = await client.query<{ id: string; payload: unknown }>(
-      "SELECT id, payload FROM notification_outbox WHERE published_at IS NULL ORDER BY created_at, id LIMIT $1 FOR UPDATE SKIP LOCKED",
-      [limit],
-    );
-    for (const row of rows) {
-      await queue.publish(notificationEventSchema.parse(row.payload));
-      // A crash after SQS accepts a message can cause a duplicate on retry.
-      await client.query(
-        "UPDATE notification_outbox SET published_at = now() WHERE id = $1",
-        [row.id],
-      );
-    }
-    return rows.length;
-  });
+  return db.$transaction(
+    async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string; payload: unknown }[]>`
+      SELECT id, payload FROM notification_outbox WHERE published_at IS NULL ORDER BY created_at, id LIMIT ${limit} FOR UPDATE SKIP LOCKED`;
+      for (const row of rows) {
+        await queue.publish(notificationEventSchema.parse(row.payload));
+        // A crash after SQS accepts a message can cause a duplicate on retry.
+        await tx.notificationOutbox.update({
+          where: { id: row.id },
+          data: { publishedAt: new Date() },
+        });
+      }
+      return rows.length;
+    },
+    { timeout: 60000 },
+  );
 }

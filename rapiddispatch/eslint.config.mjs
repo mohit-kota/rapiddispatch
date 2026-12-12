@@ -14,6 +14,7 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     "coverage/**",
     "dist/**",
+    "src/generated/**",
     ".aws-sam/**",
     "test-results/**",
     "playwright-report/**",

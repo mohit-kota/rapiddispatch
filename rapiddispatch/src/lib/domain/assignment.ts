@@ -28,3 +28,8 @@ export function rankAvailableAmbulances(
       );
     });
 }
+
+// Demo estimate at an assumed 25 km/h; this is not a road-routing prediction.
+export function estimateEtaMinutes(distance: number): number {
+  return Math.max(1, Math.ceil((distance / 25) * 60));
+}

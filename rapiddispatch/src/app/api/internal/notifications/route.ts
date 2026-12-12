@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getPool } from "@/server/db";
+import { getDb } from "@/server/db";
 import { route } from "@/server/http";
 import { getSqsQueue } from "@/server/queue/sqs-queue";
 import { publishOutbox } from "@/server/queue/outbox";
@@ -16,6 +16,8 @@ export const GET = route(async (request: Request) => {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
   return NextResponse.json({
-    published: await publishOutbox(getPool(), getSqsQueue()),
+    published: await publishOutbox(getDb(), getSqsQueue()),
   });
 });
+
+export const maxDuration = 60;

@@ -112,6 +112,17 @@ export function BookingDetails({
                   </div>
                 </div>
               </div>
+              {booking.etaMinutes !== null && (
+                <div className="rounded-lg border bg-stone-50 p-3 text-xs text-stone-600">
+                  <p className="font-medium">
+                    Estimated arrival at assignment: {booking.etaMinutes} min
+                  </p>
+                  <p className="mt-1 text-stone-500">
+                    Demo estimate at 25 km/h. Actual traffic and road conditions
+                    are not included.
+                  </p>
+                </div>
+              )}
               <div className="border-t pt-5">
                 <h3 className="text-sm font-semibold">Trip timeline</h3>
                 <ol className="mt-5 space-y-0">

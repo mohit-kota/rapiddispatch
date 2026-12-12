@@ -1,10 +1,10 @@
 import "dotenv/config";
-import { getPool } from "../src/server/db";
+import { getDb } from "../src/server/db";
 import {
   createBooking,
   assignBooking,
   changeBookingStatus,
-} from "../src/server/bookings";
+} from "../src/server/bookings/service";
 import type { BookingStatus, Priority } from "../src/lib/domain/types";
 
 const stations = [
@@ -22,26 +22,24 @@ const stations = [
   ["Uppal", 17.401, 78.5602],
 ] as const;
 async function seed(): Promise<void> {
-  const pool = getPool();
+  const db = getDb();
   try {
     for (const [index, [, latitude, longitude]] of stations.entries()) {
-      await pool.query(
-        `INSERT INTO ambulances (id, vehicle_number, type, latitude, longitude)
-        VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING`,
-        [
-          `10000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
-          `TS 09 UA ${2101 + index}`,
-          index % 3 === 0 ? "ALS" : "BLS",
+      const id = `10000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`;
+      await db.ambulance.upsert({
+        where: { id },
+        update: {},
+        create: {
+          id,
+          vehicleNumber: `TS 09 UA ${2101 + index}`,
+          type: index % 3 === 0 ? "ALS" : "BLS",
           latitude,
           longitude,
-        ],
-      );
+        },
+      });
     }
     if (process.argv.includes("--demo")) {
-      const count = await pool.query<{ total: number }>(
-        "SELECT count(*)::int AS total FROM bookings",
-      );
-      if (count.rows[0].total === 0) {
+      if ((await db.booking.count()) === 0) {
         const samples: {
           name: string;
           station: number;
@@ -94,7 +92,7 @@ async function seed(): Promise<void> {
         ];
         for (const [index, sample] of samples.entries()) {
           const [label, latitude, longitude] = stations[sample.station];
-          const booking = await createBooking(pool, {
+          const booking = await createBooking(db, {
             patientName: sample.name,
             phone: `+91900000000${index}`,
             pickup: { latitude, longitude },
@@ -103,14 +101,14 @@ async function seed(): Promise<void> {
             priority: sample.priority,
           });
           if (sample.status !== "requested") {
-            await assignBooking(pool, booking.id);
+            await assignBooking(db, booking.id);
             for (const status of [
               "en_route",
               "at_pickup",
               "to_hospital",
             ] as const) {
               if (sample.status === "assigned") break;
-              await changeBookingStatus(pool, booking.id, status);
+              await changeBookingStatus(db, booking.id, status);
               if (status === sample.status) break;
             }
           }
@@ -121,7 +119,7 @@ async function seed(): Promise<void> {
       "Seed complete: 12 ambulances. Demo bookings are fictional and added only to an empty database.",
     );
   } finally {
-    await pool.end();
+    await db.$disconnect();
   }
 }
 seed().catch((error: unknown) => {

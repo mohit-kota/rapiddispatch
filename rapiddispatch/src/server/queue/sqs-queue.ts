@@ -75,6 +75,9 @@ export function getSqsQueue(): SqsQueue {
   return (queue ??= new SqsQueue(
     new SQSClient({
       region: process.env.AWS_REGION ?? "ap-south-1",
+      retryMode: "standard",
+      maxAttempts: 3,
+      requestHandler: { connectionTimeout: 2000, requestTimeout: 15000 },
       endpoint: process.env.SQS_ENDPOINT || undefined,
     }),
     queueUrl,

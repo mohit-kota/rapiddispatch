@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { idSchema, updateStatusSchema } from "@/lib/domain/validation";
-import { changeBookingStatus } from "@/server/bookings";
-import { getPool } from "@/server/db";
+import { changeBookingStatus } from "@/server/bookings/service";
+import { getDb } from "@/server/db";
 import { route } from "@/server/http";
 import { scheduleNotifications } from "@/server/notifications";
 
@@ -10,7 +10,7 @@ export const PATCH = route(
     const { id } = await context.params;
     const { status } = updateStatusSchema.parse(await request.json());
     const booking = await changeBookingStatus(
-      getPool(),
+      getDb(),
       idSchema.parse(id),
       status,
     );
@@ -18,3 +18,5 @@ export const PATCH = route(
     return NextResponse.json(booking);
   },
 );
+
+export const maxDuration = 60;

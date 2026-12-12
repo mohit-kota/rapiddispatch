@@ -30,6 +30,7 @@ export type Booking = {
   status: BookingStatus;
   assignedAmbulance: Ambulance | null;
   distanceKm: number | null;
+  etaMinutes: number | null;
   createdAt: string;
   updatedAt: string;
   history: StatusChange[];
@@ -48,5 +49,13 @@ export type DispatchSummary = {
   criticalActive: number;
   availableAmbulances: number;
   totalAmbulances: number;
+  averagePickupMinutes: number | null;
+};
+
+export type DailySummary = {
+  date: string;
+  timezone: "Asia/Kolkata";
+  bookingsPerStatus: Record<BookingStatus, number>;
+  totalBookings: number;
   averagePickupMinutes: number | null;
 };

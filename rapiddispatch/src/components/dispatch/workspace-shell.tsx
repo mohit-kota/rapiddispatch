@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import {
   Ambulance,
+  BookOpen,
   ChevronRight,
   HeartPulse,
   History,
@@ -87,6 +88,13 @@ export function WorkspaceShell({
             </button>
           ))}
         </nav>
+        <Link
+          href="/docs"
+          className="mx-6 mt-6 flex items-center gap-2 text-xs text-stone-500 hover:text-red-700"
+        >
+          <BookOpen className="size-4" />
+          API documentation
+        </Link>
         <div className="mx-4 mt-auto mb-5 rounded-xl border border-stone-200 bg-stone-50 p-3.5">
           <div className="flex items-center gap-2 text-[11px] font-semibold text-stone-600">
             <ShieldCheck className="size-4" />
