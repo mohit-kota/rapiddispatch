@@ -17,3 +17,7 @@ For Vercel import, select **`rapiddispatch` as the Root Directory**. Deploy the 
 API reference: **http://localhost:3000/docs**. OpenAPI JSON: **http://localhost:3000/api/openapi**.
 
 Local tracing UI: **http://localhost:16686**. Request logs and response headers include trace IDs for debugging.
+
+## Commit conventions
+
+Use Conventional Commits with a meaningful scope, for example `feat(ui): add booking details sheet` or `fix(api): handle conflicting assignments`. Keep implementation, deployment configuration, tests and documentation in focused commits when they are separate changes. Preserve the individual commits when publishing this repository.
