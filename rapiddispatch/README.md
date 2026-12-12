@@ -36,6 +36,14 @@ Development and production builds both use **Turbopack**. Components in `src/com
 
 Run `npm run realtime` in a second terminal for socket updates with `next dev`. Keep the local `NEXT_PUBLIC_REALTIME_URL` from `.env.example`. Run `npm run worker` in a third terminal to consume local SQS messages and log the simulated SMS. With `NOTIFICATION_MODE=after` (the local/Vercel default), API requests relay pending events to SQS after responding. The worker also relays pending events as a retry path. Docker sets `NOTIFICATION_MODE=worker` so its separate worker handles both relay and consumption. There is no in-process notification delivery in the deployed API.
 
+## Dispatcher interface
+
+The selected **Priority Desk** design is implemented in the existing app. Desktop has a compact priority queue and a persistent selected-trip panel. The panel shows the actual contact, route, history and next valid action. On smaller screens, selecting a booking opens a dismissible trip sheet. Status and priority filters, six-row pagination, fleet availability and trip history use the existing API and socket updates.
+
+Dispatch components live in `src/components/dispatch`: `workspace-shell` owns navigation, `booking-board` owns filters and pagination, `booking-row` renders a selectable booking, `booking-details` renders the shared desktop/mobile content, and `booking-action` uses the domain status rules. Badge presentation is shared in `booking-presentation`; responsive layout rules live in `dispatch.css`. Backend input validation also provides readable form errors.
+
+See [design QA](design-qa.md) for the selected reference, desktop comparison, mobile/tablet captures and verified interactions. The redesign retains Prisma, queues, tracing and the prepared Vercel import configuration.
+
 ## Tracing and structured logs
 
 Open **[Jaeger](http://localhost:16686)** after `docker compose up --build`. Compose runs pinned Jaeger **2.23.0** with an OTLP/HTTP receiver on localhost **4318**. Jaeger stores traces in memory for this local demo; restarting it clears that history. See the [Jaeger setup documentation](https://www.jaegertracing.io/docs/2.23/getting-started/).
@@ -93,7 +101,7 @@ npm run test:e2e
 
 Browser tests run against the seeded development database. They create fictional test trips, complete or cancel them, and leave their history available. Start the database, migrate and seed before running them. Playwright starts Next.js and the local socket service automatically if needed. Both desktop and mobile Chromium are covered. To use an existing Chrome installation, run `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`. Set `PLAYWRIGHT_BASE_URL` and `PLAYWRIGHT_SERVER_COMMAND` to target a different local port or production server.
 
-Verified locally: **144 backend unit tests**, **36 frontend unit tests**, **29 PostgreSQL integration tests**, **5 real SQS/LocalStack integration tests**, and **14 desktop/mobile browser tests** pass. The domain rules and the in-memory queue/consumer retain full line and branch coverage. The SQS adapter and Lambda handler also have focused unit tests for acknowledgement, failure and partial-batch retry behavior. A local smoke check verified failed SQS publication, later recovery through `after()`, and consumption through the bundled Lambda handler. The SAM template passed static `cfn-lint` validation; it has not been deployed to AWS.
+Verified locally: **144 backend unit tests**, **41 frontend unit tests**, **29 PostgreSQL integration tests**, **5 real SQS/LocalStack integration tests**, and **14 desktop/mobile browser tests** pass. The domain rules and the in-memory queue/consumer retain full line and branch coverage. The SQS adapter and Lambda handler also have focused unit tests for acknowledgement, failure and partial-batch retry behavior. A local smoke check verified failed SQS publication, later recovery through `after()`, and consumption through the bundled Lambda handler. The SAM template passed static `cfn-lint` validation; it has not been deployed to AWS.
 
 Run the real SQS checks after LocalStack is healthy:
 

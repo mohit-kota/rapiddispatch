@@ -15,9 +15,10 @@ import {
   type Booking,
   type BookingList,
   type BookingStatus,
+  type DispatchSummary,
 } from "@/lib/domain/types";
 import { cn } from "@/lib/utils";
-import { BookingCard } from "./booking-card";
+import { BookingRow } from "./booking-row";
 
 type BookingBoardProps = {
   view: "dispatch" | "history";
@@ -26,10 +27,11 @@ type BookingBoardProps = {
   priority: string;
   page: number;
   pending: Set<string>;
+  selectedId: string | null;
+  counts?: DispatchSummary["counts"];
   setStatus: (status: string) => void;
   setPriority: (priority: string) => void;
   setPage: (page: number) => void;
-  onAction: (id: string, status?: BookingStatus) => void;
   onDetails: (booking: Booking) => void;
   onRefresh: () => void;
 };
@@ -40,25 +42,71 @@ export function BookingBoard({
   priority,
   page,
   pending,
+  selectedId,
+  counts,
   setStatus,
   setPriority,
   setPage,
-  onAction,
   onDetails,
   onRefresh,
 }: BookingBoardProps) {
+  const activeCount = counts
+    ? Object.entries(counts)
+        .filter(([key]) => !["completed", "cancelled"].includes(key))
+        .reduce((sum, [, count]) => sum + count, 0)
+    : undefined;
   return (
     <section className="min-w-0" aria-label="Booking board">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold">
-            {view === "history" ? "Past bookings" : "Booking board"}
-          </h2>
-          <span className="rounded-md border border-stone-200 bg-white px-1.5 py-0.5 text-[10px] text-stone-500">
-            {bookings?.pagination.total ?? "—"}
-          </span>
+      <h2
+        className={
+          view === "history" ? "mb-3 text-lg font-semibold" : "sr-only"
+        }
+      >
+        {view === "history" ? "Past bookings" : "Booking board"}
+      </h2>
+      <div className="dispatch-filters">
+        <div
+          className="dispatch-tabs"
+          role="group"
+          aria-label="Filter by booking status"
+        >
+          {(view === "history"
+            ? ["completed", "cancelled"]
+            : [
+                "active",
+                ...bookingStatuses.filter(
+                  (item) => !["completed", "cancelled"].includes(item),
+                ),
+              ]
+          ).map((item) => {
+            const count =
+              item === "active" ? activeCount : counts?.[item as BookingStatus];
+            return (
+              <button
+                key={item}
+                onClick={() => {
+                  setStatus(item);
+                  setPage(1);
+                }}
+                aria-pressed={status === item}
+                className={cn(
+                  "min-h-12 shrink-0 whitespace-nowrap border-b-2 px-2 py-3 text-[13px] font-medium transition-colors first:pl-0",
+                  status === item
+                    ? "border-red-600 text-red-700"
+                    : "border-transparent text-stone-600 hover:text-stone-950",
+                )}
+              >
+                {item === "active"
+                  ? "All active"
+                  : statusLabels[item as BookingStatus]}
+                {priority === "all" && count !== undefined && (
+                  <span aria-hidden> ({count})</span>
+                )}
+              </button>
+            );
+          })}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 py-1">
           <Select
             value={priority}
             onValueChange={(value) => {
@@ -68,7 +116,7 @@ export function BookingBoard({
           >
             <SelectTrigger
               aria-label="Filter by priority"
-              className="h-8! w-[128px] rounded-lg bg-white text-[11px]"
+              className="h-9! w-[128px] rounded-lg bg-white text-[13px]"
             >
               <SelectValue />
             </SelectTrigger>
@@ -80,69 +128,42 @@ export function BookingBoard({
             </SelectContent>
           </Select>
           <Button
-            variant="outline"
+            variant="ghost"
             size="icon-sm"
             aria-label="Refresh bookings"
-            onClick={() => {
-              onRefresh();
-            }}
-            className="rounded-lg bg-white"
+            onClick={onRefresh}
+            className="text-stone-500"
           >
-            <RefreshCw className="size-3.5 text-stone-500" />
+            <RefreshCw className="size-4" />
           </Button>
         </div>
       </div>
-      <div
-        className="mb-5 flex gap-1 overflow-x-auto border-b border-stone-200 pb-0.5"
-        role="group"
-        aria-label="Filter by booking status"
-      >
-        {(view === "history"
-          ? ["completed", "cancelled"]
-          : [
-              "active",
-              ...bookingStatuses.filter(
-                (item) => !["completed", "cancelled"].includes(item),
-              ),
-            ]
-        ).map((item) => (
-          <button
-            key={item}
-            onClick={() => {
-              setStatus(item);
-              setPage(1);
-            }}
-            aria-pressed={status === item}
-            className={cn(
-              "shrink-0 border-b-2 px-2.5 py-2.5 text-[10px] font-medium transition-colors",
-              status === item
-                ? "border-red-600 text-red-700"
-                : "border-transparent text-stone-400 hover:text-stone-700",
-            )}
-          >
-            {item === "active"
-              ? "All active"
-              : statusLabels[item as BookingStatus]}
-          </button>
-        ))}
+      <div className="dispatch-table-head" aria-hidden>
+        <span>Patient / Trip ID</span>
+        <span>Route (Pickup → Destination)</span>
+        <span>Priority</span>
+        <span>Status</span>
+        <span>Ambulance</span>
       </div>
       {!bookings ? (
-        <div className="grid gap-4 md:grid-cols-2">
-          {Array.from({ length: 4 }, (_, index) => (
-            <Skeleton key={index} className="h-[310px] rounded-xl" />
+        <div
+          className="space-y-1 py-4"
+          role="status"
+          aria-label="Loading bookings"
+        >
+          {Array.from({ length: 6 }, (_, index) => (
+            <Skeleton key={index} className="h-[88px] rounded" />
           ))}
         </div>
       ) : bookings.data.length === 0 ? (
-        <div className="flex min-h-[340px] flex-col items-center justify-center rounded-xl border border-dashed border-stone-300 bg-white px-6 text-center">
-          <div className="mb-4 flex size-12 items-center justify-center rounded-full bg-stone-50">
-            <CheckCheck className="size-5 text-stone-400" />
-          </div>
-          <h3 className="text-sm font-semibold">
+        <div className="flex min-h-[340px] flex-col items-center justify-center px-6 text-center">
+          <CheckCheck className="mb-4 size-8 text-stone-400" />
+          <h3 className="text-base font-semibold">
             {view === "history"
               ? "No trips to show yet"
               : "All clear in this view"}
           </h3>
-          <p className="mt-2 max-w-xs text-xs leading-relaxed text-stone-400">
+          <p className="mt-2 max-w-xs text-sm leading-relaxed text-stone-600">
             {view === "history"
               ? "Completed or cancelled bookings will appear here."
               : "No bookings match these filters. Create a booking or choose another status."}
@@ -159,26 +180,31 @@ export function BookingBoard({
           )}
         </div>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+        <ul className="booking-list" aria-label="Bookings">
           {bookings.data.map((booking) => (
-            <BookingCard
+            <BookingRow
               key={booking.id}
               booking={booking}
+              selected={selectedId === booking.id}
               pending={pending.has(booking.id)}
-              onAction={(id, next) => {
-                onAction(id, next);
-              }}
               onDetails={onDetails}
             />
           ))}
-        </div>
+        </ul>
       )}
       {bookings && bookings.pagination.total > 0 && (
-        <div className="mt-5 flex items-center justify-between text-[11px] text-stone-400">
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 text-xs text-stone-600">
           <span>
-            Showing {bookings.data.length ? (page - 1) * 6 + 1 : 0}–
+            Showing{" "}
             {bookings.data.length
-              ? Math.min(page * 6, bookings.pagination.total)
+              ? (page - 1) * bookings.pagination.pageSize + 1
+              : 0}
+            –
+            {bookings.data.length
+              ? Math.min(
+                  page * bookings.pagination.pageSize,
+                  bookings.pagination.total,
+                )
               : 0}{" "}
             of {bookings.pagination.total} bookings
           </span>
@@ -190,7 +216,7 @@ export function BookingBoard({
               disabled={page <= 1}
               onClick={() => setPage(page - 1)}
             >
-              <ChevronLeft className="size-3" />
+              <ChevronLeft className="size-4" />
             </Button>
             <span>
               {page} / {Math.max(1, bookings.pagination.totalPages)}
@@ -202,7 +228,7 @@ export function BookingBoard({
               disabled={page >= bookings.pagination.totalPages}
               onClick={() => setPage(page + 1)}
             >
-              <ChevronRight className="size-3" />
+              <ChevronRight className="size-4" />
             </Button>
           </div>
         </div>

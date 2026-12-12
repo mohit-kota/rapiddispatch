@@ -12,7 +12,7 @@ const props = () => ({
   setStatus: vi.fn(),
   setPriority: vi.fn(),
   setPage: vi.fn(),
-  onAction: vi.fn(),
+  selectedId: bookingList.data[0].id,
   onDetails: vi.fn(),
   onRefresh: vi.fn(),
 });

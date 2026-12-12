@@ -1,0 +1,239 @@
+.dispatch-workspace {
+  --sidebar-width: clamp(192px, 15.8vw, 232px);
+  --detail-width: clamp(340px, 30.4vw, 460px);
+  min-height: 100dvh;
+  background: #fafafa;
+  color: #1c1917;
+}
+.dispatch-sidebar {
+  display: none;
+}
+.dispatch-main {
+  min-width: 0;
+}
+.dispatch-header {
+  display: flex;
+  min-height: 76px;
+  align-items: center;
+  gap: 16px;
+  border-bottom: 1px solid #e7e5e4;
+  background: white;
+  padding: 12px 24px;
+}
+.dispatch-mobile-nav {
+  display: flex;
+  overflow-x: auto;
+  border-bottom: 1px solid #e7e5e4;
+  background: white;
+  padding: 0 12px;
+}
+.dispatch-rails {
+  display: grid;
+  min-width: 0;
+}
+.dispatch-queue {
+  min-width: 0;
+  padding: 0 24px 24px;
+}
+.dispatch-summary {
+  display: flex;
+  min-height: 68px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.dispatch-summary > span + span::before {
+  content: "·";
+  padding-right: 8px;
+  color: #78716c;
+}
+.dispatch-filters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid #d6d3d1;
+}
+.dispatch-tabs {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.dispatch-table-head {
+  display: none;
+}
+.booking-list {
+  border: 1px solid #e7e5e4;
+  border-radius: 6px;
+  background: white;
+  overflow: clip;
+}
+.booking-list > li + li {
+  border-top: 1px solid #e7e5e4;
+}
+.booking-row {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 18px 16px;
+  border-left: 3px solid transparent;
+  background: white;
+  text-align: left;
+  transition: background-color 120ms;
+}
+.booking-row:hover {
+  background: #fafaf9;
+}
+.booking-row[aria-pressed="true"] {
+  border-left-color: #dc2626;
+  background: #fff1f2;
+}
+.booking-row:focus-visible {
+  outline-offset: -3px;
+}
+.booking-patient {
+  grid-column: 1;
+  grid-row: 1;
+}
+.booking-priority {
+  grid-column: 2;
+  grid-row: 1;
+}
+.booking-route {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+.booking-status {
+  grid-column: 1;
+  grid-row: 3;
+}
+.booking-vehicle {
+  grid-column: 2;
+  grid-row: 3;
+  text-align: right;
+}
+.trip-panel {
+  min-width: 0;
+  border-left: 1px solid #e7e5e4;
+  background: white;
+}
+.trip-panel-content {
+  padding: 28px 24px;
+}
+.trip-section {
+  border-top: 1px solid #e7e5e4;
+  padding-top: 24px;
+  margin-top: 24px;
+}
+@media (min-width: 768px) {
+  .dispatch-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .dispatch-table-head,
+  .booking-row {
+    grid-template-columns:
+      minmax(120px, 1.05fr) minmax(160px, 1.5fr)
+      78px 88px 100px;
+    column-gap: 10px;
+  }
+  .dispatch-table-head {
+    display: grid;
+    align-items: center;
+    min-height: 64px;
+    padding: 12px 16px 12px 19px;
+    font-size: 12px;
+    color: #57534e;
+  }
+  .booking-row {
+    min-height: 82px;
+    align-items: center;
+    row-gap: 0;
+    padding-top: 14px;
+    padding-bottom: 14px;
+  }
+  .booking-patient,
+  .booking-route,
+  .booking-priority,
+  .booking-status,
+  .booking-vehicle {
+    grid-row: 1;
+    grid-column: auto;
+  }
+  .booking-vehicle {
+    text-align: left;
+  }
+}
+@media (min-width: 1024px) {
+  .dispatch-sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 20;
+    display: flex;
+    width: var(--sidebar-width);
+    flex-direction: column;
+    border-right: 1px solid #e7e5e4;
+    background: white;
+  }
+  .dispatch-main {
+    margin-left: var(--sidebar-width);
+  }
+  .dispatch-mobile-nav {
+    display: none;
+  }
+}
+@media (min-width: 1280px) {
+  .dispatch-rails {
+    grid-template-columns: minmax(0, 1fr) var(--detail-width);
+  }
+  .trip-panel {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    min-height: calc(100dvh - 76px);
+    max-height: 100dvh;
+    overflow-y: auto;
+  }
+}
+@media (max-width: 639px) {
+  .dispatch-header {
+    padding: 12px 16px;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .dispatch-header > div:last-child {
+    gap: 8px;
+  }
+  .dispatch-connection {
+    font-size: 11px;
+    padding: 6px 8px;
+  }
+  .dispatch-queue {
+    padding: 0 16px 24px;
+  }
+  .dispatch-summary {
+    min-height: 72px;
+    gap: 4px 8px;
+    font-size: 14px;
+  }
+  .dispatch-filters {
+    padding-bottom: 8px;
+  }
+}
+
+@media (max-width: 479px) {
+  .dispatch-mobile-nav {
+    overflow: visible;
+    padding: 0 8px;
+  }
+  .dispatch-header > div:last-child {
+    margin-left: 0;
+    width: 100%;
+    justify-content: space-between;
+  }
+}

@@ -15,6 +15,7 @@ describe("trip details", () => {
         booking={{ ...booking, status }}
         pending={false}
         onClose={vi.fn()}
+        onAction={vi.fn()}
         onCancel={vi.fn()}
       />,
     );
@@ -31,6 +32,7 @@ describe("trip details", () => {
           booking={{ ...booking, status }}
           pending={false}
           onClose={vi.fn()}
+          onAction={vi.fn()}
           onCancel={vi.fn()}
         />,
       );
@@ -42,9 +44,22 @@ describe("trip details", () => {
   it("identifies the ETA as a demo estimate", () => {
     render(
       <BookingDetails
-        booking={{ ...booking, etaMinutes: 6 }}
+        booking={{
+          ...booking,
+          status: "assigned",
+          etaMinutes: 6,
+          assignedAmbulance: {
+            id: "vehicle",
+            vehicleNumber: "DEMO-1",
+            type: "ALS",
+            status: "busy",
+            latitude: 17.4,
+            longitude: 78.4,
+          },
+        }}
         pending={false}
         onClose={vi.fn()}
+        onAction={vi.fn()}
         onCancel={vi.fn()}
       />,
     );
@@ -55,4 +70,52 @@ describe("trip details", () => {
       screen.getByText(/Actual traffic and road conditions are not included/),
     ).toBeVisible();
   });
+});
+
+it("offers assignment in the selected trip panel", () => {
+  const action = vi.fn();
+  render(
+    <BookingDetails
+      booking={booking}
+      pending={false}
+      onClose={vi.fn()}
+      onAction={action}
+      onCancel={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Assign nearest" }));
+  expect(action).toHaveBeenCalledWith(booking.id, undefined);
+  expect(
+    screen.getByText("ALS preferred for critical requests."),
+  ).toBeVisible();
+});
+it("keeps the cancellation confirmation open when the mutation fails", async () => {
+  render(
+    <BookingDetails
+      booking={booking}
+      pending={false}
+      onClose={vi.fn()}
+      onAction={vi.fn()}
+      onCancel={vi.fn().mockResolvedValue(false)}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Cancel booking" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm cancellation" }));
+  expect(
+    await screen.findByRole("heading", { name: "Cancel this booking?" }),
+  ).toBeVisible();
+});
+it("does not open a modal over the desktop panel when a trip is selected", () => {
+  render(
+    <BookingDetails
+      booking={booking}
+      mobileOpen
+      pending={false}
+      onClose={vi.fn()}
+      onAction={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Assign nearest" })).toBeVisible();
 });

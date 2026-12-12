@@ -132,7 +132,10 @@ export function BookingForm({
       }}
     >
       <DialogTrigger asChild>
-        <Button className="h-10 rounded-lg px-4 shadow-sm">
+        <Button
+          variant="outline"
+          className="h-11 rounded-lg border-red-600 px-3 text-sm text-red-700 shadow-none hover:bg-red-50 hover:text-red-800 sm:px-4"
+        >
           <Plus className="size-4" />
           New booking
         </Button>

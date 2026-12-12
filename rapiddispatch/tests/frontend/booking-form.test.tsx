@@ -40,6 +40,10 @@ describe("booking creation form", () => {
       "true",
     );
     expect(api).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("Enter a patient name with at least 2 characters."),
+    ).toBeVisible();
+    expect(screen.getByText("Enter a pickup latitude.")).toBeVisible();
   });
   it("sends validated numbers, reports success and closes the dialog", async () => {
     vi.mocked(api).mockResolvedValue(booking);

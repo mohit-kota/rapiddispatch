@@ -1,9 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { BookingCard } from "@/components/dispatch/booking-card";
+import { BookingAction } from "@/components/dispatch/booking-action";
 import type { BookingStatus } from "@/lib/domain/types";
 import { booking } from "./fixtures";
-
 describe("booking actions", () => {
   it.each([
     ["requested", "Assign nearest", undefined],
@@ -14,11 +13,10 @@ describe("booking actions", () => {
   ] as const)("offers only the next action from %s", (status, label, next) => {
     const action = vi.fn();
     render(
-      <BookingCard
+      <BookingAction
         booking={{ ...booking, status }}
         pending={false}
         onAction={action}
-        onDetails={vi.fn()}
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: label }));
@@ -27,35 +25,18 @@ describe("booking actions", () => {
   it.each(["completed", "cancelled"] as BookingStatus[])(
     "has no state-changing action after %s",
     (status) => {
-      const action = vi.fn();
-      const details = vi.fn();
       render(
-        <BookingCard
+        <BookingAction
           booking={{ ...booking, status }}
           pending={false}
-          onAction={action}
-          onDetails={details}
+          onAction={vi.fn()}
         />,
       );
-      expect(
-        screen.queryByRole("button", {
-          name: /Assign nearest|Start response|Complete trip/,
-        }),
-      ).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "View trip" }));
-      expect(details).toHaveBeenCalled();
-      expect(action).not.toHaveBeenCalled();
+      expect(screen.queryByRole("button")).not.toBeInTheDocument();
     },
   );
   it("disables the action while a mutation is pending", () => {
-    render(
-      <BookingCard
-        booking={booking}
-        pending
-        onAction={vi.fn()}
-        onDetails={vi.fn()}
-      />,
-    );
+    render(<BookingAction booking={booking} pending onAction={vi.fn()} />);
     expect(
       screen.getByRole("button", { name: "Assign nearest" }),
     ).toBeDisabled();

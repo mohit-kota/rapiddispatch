@@ -1,4 +1,10 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+async function closeMobileDetails(page: Page) {
+  const sheet = page.getByRole("dialog", { name: "Trip details", exact: true });
+  if (await sheet.isVisible())
+    await sheet.getByRole("button", { name: "Close", exact: true }).click();
+}
 
 test("dispatcher can create, assign and complete an ambulance trip", async ({
   page,
@@ -6,7 +12,7 @@ test("dispatcher can create, assign and complete an ambulance trip", async ({
   const patient = `Journey Demo ${Date.now()}`;
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "Dispatch overview" }),
+    page.getByRole("heading", { name: "Live dispatch" }),
   ).toBeVisible();
   await expect(page.getByText("Live updates", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "New booking", exact: true }).click();
@@ -26,10 +32,16 @@ test("dispatcher can create, assign and complete an ambulance trip", async ({
   await page
     .getByRole("button", { name: "Create booking", exact: true })
     .click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  const card = page.getByTestId("booking-card").filter({ hasText: patient });
+  await expect(
+    page.getByRole("heading", { name: "Create a booking", exact: true }),
+  ).toHaveCount(0);
+  const card = page.getByTestId("booking-row").filter({ hasText: patient });
   await expect(card).toBeVisible();
-  await card
+  const details = page.getByTestId("trip-details").filter({ visible: true });
+  await expect(
+    details.getByRole("heading", { name: patient, exact: true }),
+  ).toBeVisible();
+  await details
     .getByRole("button", { name: "Assign nearest", exact: true })
     .click();
   await expect(card.getByText("ALS", { exact: true })).toBeVisible();
@@ -39,12 +51,13 @@ test("dispatcher can create, assign and complete an ambulance trip", async ({
     "Depart for hospital",
     "Complete trip",
   ]) {
-    await card.getByRole("button", { name: action, exact: true }).click();
+    await details.getByRole("button", { name: action, exact: true }).click();
   }
   await expect(card).toHaveCount(0);
+  await closeMobileDetails(page);
   await page.getByRole("button", { name: "Trip history", exact: true }).click();
   const historicalCard = page
-    .getByTestId("booking-card")
+    .getByTestId("booking-row")
     .filter({ hasText: patient });
   await expect(
     page.getByRole("heading", { name: "Past bookings" }),
@@ -54,7 +67,10 @@ test("dispatcher can create, assign and complete an ambulance trip", async ({
   ).toHaveAttribute("aria-pressed", "true");
   // Wait for the completed filter to replace the active board before paging.
   await expect(
-    page.getByRole("button", { name: "View trip", exact: true }).first(),
+    page
+      .getByTestId("booking-row")
+      .first()
+      .getByText("Completed", { exact: true }),
   ).toBeVisible();
   while (
     !(await historicalCard.isVisible()) &&
@@ -63,24 +79,30 @@ test("dispatcher can create, assign and complete an ambulance trip", async ({
       .isEnabled())
   ) {
     const previousFirstId = await page
-      .getByTestId("booking-card")
+      .getByTestId("booking-row")
       .first()
       .getByRole("button")
       .first()
       .textContent();
     await page.getByRole("button", { name: "Next page", exact: true }).click();
     await expect(
-      page.getByTestId("booking-card").first().getByRole("button").first(),
+      page.getByTestId("booking-row").first().getByRole("button").first(),
     ).not.toHaveText(previousFirstId ?? "");
   }
   await expect(historicalCard).toBeVisible();
-  await page.getByRole("button", { name: patient, exact: true }).click();
+  await page
+    .getByRole("button", { name: `View booking for ${patient}`, exact: true })
+    .click();
   await expect(
-    page.getByRole("heading", { name: "Trip timeline", exact: true }),
+    page
+      .getByTestId("trip-details")
+      .filter({ visible: true })
+      .getByRole("heading", { name: "Trip timeline", exact: true }),
   ).toBeVisible();
   await expect(
     page
-      .getByRole("dialog")
+      .getByTestId("trip-details")
+      .filter({ visible: true })
       .getByRole("listitem")
       .filter({ hasText: "Completed" }),
   ).toBeVisible();
@@ -116,7 +138,9 @@ test("booking form validates missing data and supports cancellation", async ({
   await page
     .getByRole("button", { name: "Refresh bookings", exact: true })
     .click();
-  await page.getByRole("button", { name: patient, exact: true }).click();
+  await page
+    .getByRole("button", { name: `View booking for ${patient}`, exact: true })
+    .click();
   await page
     .getByRole("button", { name: "Cancel booking", exact: true })
     .click();
@@ -125,7 +149,8 @@ test("booking form validates missing data and supports cancellation", async ({
     .click();
   await expect(
     page
-      .getByRole("dialog")
+      .getByTestId("trip-details")
+      .filter({ visible: true })
       .getByRole("listitem")
       .filter({ hasText: "Cancelled" }),
   ).toBeVisible();
@@ -156,13 +181,16 @@ test("socket events synchronize two dispatchers without polling or reloading", a
   expect(response.status()).toBe(201);
   const booking = await response.json();
   try {
-    const card = page.getByTestId("booking-card").filter({ hasText: patient });
+    const card = page.getByTestId("booking-row").filter({ hasText: patient });
     const otherCard = second
-      .getByTestId("booking-card")
+      .getByTestId("booking-row")
       .filter({ hasText: patient });
     await expect(card).toBeVisible({ timeout: 3000 });
     await expect(otherCard).toBeVisible({ timeout: 3000 });
-    await otherCard
+    await otherCard.getByRole("button").click();
+    await second
+      .getByTestId("trip-details")
+      .filter({ visible: true })
       .getByRole("button", { name: "Assign nearest", exact: true })
       .click();
     await expect(card.getByText("Assigned", { exact: true })).toBeVisible({
@@ -209,7 +237,7 @@ test("socket reconnect refreshes changes missed while disconnected", async ({
   });
   const booking = await response.json();
   try {
-    const card = page.getByTestId("booking-card").filter({ hasText: patient });
+    const card = page.getByTestId("booking-row").filter({ hasText: patient });
     await expect(card).toHaveCount(0);
     allowConnections = true;
     await expect(page.getByText("Live updates", { exact: true })).toBeVisible({
