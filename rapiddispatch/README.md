@@ -181,9 +181,9 @@ The local image is pinned to **LocalStack 4.14.0**, which can run without an aut
 
 Migration `002_notification_outbox.sql` preserves the old event rows. Events already marked processed stay marked published so previously logged notifications are not sent again; pending rows are relayed to SQS.
 
-## Prepare AWS and import into Vercel
+## Vercel deployment and optional AWS notifications
 
-The frontend and REST API run on Vercel; PostgreSQL is hosted separately; AWS runs SQS and the Lambda consumer. LocalStack is for local development and CI only.
+The current [live deployment and service inventory](../DEPLOYMENT.md) uses Vercel, Neon and a separate local notification worker, as requested. The following AWS setup is the alternative for fully hosted notifications. LocalStack remains a local development/demo and CI service.
 
 ### AWS queue and consumer
 
@@ -221,7 +221,7 @@ Grant the identity used by Vercel the output publisher policy (`sqs:SendMessage`
 4. Before serving traffic, run `npm run db:migrate` and `npm run db:seed -- --demo` against the hosted database from a trusted local shell. Supply `DATABASE_URL` through your local environment. Use a direct URL for migrations if the pooler does not support session-level advisory locks. Migrations do not run as a side effect of every build or preview deploy.
 5. Deploy, visit `/api/health`, then open two dispatcher tabs and assign and complete a fictional trip. Confirm both boards update and the socket reconnects after the function duration limit. Check the Lambda logs for both notifications. Reviewer access must cover any deployment protection you enable. Preview deployments should have separate development resources.
 
-`vercel.json` schedules a **publication retry** daily at 00:00 UTC (05:30 IST). The protected endpoint publishes pending outbox rows to SQS and returns `{ "published": n }`; it never consumes messages. SQS retries already-published messages independently. The daily schedule fits [Hobby cron limits](https://vercel.com/docs/cron-jobs/usage-and-pricing#hobby-scheduling-limits). Vercel sends `Authorization: Bearer <CRON_SECRET>` automatically; absent/wrong credentials are rejected. See [securing cron jobs](https://vercel.com/docs/cron-jobs/manage-cron-jobs#securing-cron-jobs).
+The current hybrid demo has no cloud publication cron because its local worker handles the outbox. For the fully hosted AWS setup, add a **publication retry** to `vercel.json` with `"crons": [{ "path": "/api/internal/notifications", "schedule": "0 0 * * *" }]` (00:00 UTC / 05:30 IST). The protected endpoint publishes pending outbox rows to SQS and returns `{ "published": n }`; it never consumes messages. SQS retries already-published messages independently. The daily schedule fits [Hobby cron limits](https://vercel.com/docs/cron-jobs/usage-and-pricing#hobby-scheduling-limits). Vercel sends `Authorization: Bearer <CRON_SECRET>` automatically; absent/wrong credentials are rejected. See [securing cron jobs](https://vercel.com/docs/cron-jobs/manage-cron-jobs#securing-cron-jobs).
 
 `after()` is best-effort. If publication fails and no new booking event arrives, the pending event can wait until the daily cron. On a suitable Vercel plan, change the schedule to `* * * * *` for shorter publication retry delays, or run the existing worker continuously against AWS. Do not run both the polling worker and Lambda against a production queue unless competing consumption is intentional.
 
@@ -290,7 +290,7 @@ All mutation/query handlers use the central `route()` wrapper: input errors map 
 - SQS-triggered Lambda consumer and SAM infrastructure: implemented, bundled and statically validated; not cloud-deployed.
 - Daily bookings-per-status and average pickup endpoint: implemented and tested with IST day boundaries.
 - Simple assignment ETA: implemented, persisted and labelled as an estimate.
-- Vercel frontend/API deployment: prepared for import as requested; deployment and a recording remain for submission preparation.
+- Vercel frontend/API/WebSocket deployment: live and tested; see the [service inventory](../DEPLOYMENT.md). Notifications and Jaeger remain local by request. A recording remains for submission preparation.
 
 ## Known gaps and next improvements
 

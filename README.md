@@ -4,6 +4,8 @@ A full-stack ambulance booking and dispatch app, built with Next.js, Turbopack, 
 
 The application lives in [`rapiddispatch/`](./rapiddispatch). See its [README](./rapiddispatch/README.md) for API documentation, design decisions, tests, AI usage, known gaps, and Vercel deployment steps.
 
+Live demo: **[rapiddispatch-sigma.vercel.app](https://rapiddispatch-sigma.vercel.app)**. See [deployed services and verification](DEPLOYMENT.md). The app/API/sockets run on Vercel and PostgreSQL on Neon. Notifications and Jaeger stay local, as requested.
+
 Start the complete app, database, migrations, seed, socket service, notification worker, and Jaeger from this repository root:
 
 ```sh
@@ -12,7 +14,7 @@ docker compose -f rapiddispatch/compose.yaml up --build
 
 Open **http://localhost:3000**. All seeded patient data is fictional.
 
-For Vercel import, select **`rapiddispatch` as the Root Directory**. Deploy the supplied AWS SAM queue/consumer template, then supply the hosted PostgreSQL runtime/direct-listener connections and AWS publisher environment variables listed in the application README.
+For a new Vercel import, select **`rapiddispatch` as the Root Directory**. The [service inventory](DEPLOYMENT.md) describes the current free-tier hybrid setup; the application README also documents the optional AWS queue/consumer deployment.
 
 API reference: **http://localhost:3000/docs**. OpenAPI JSON: **http://localhost:3000/api/openapi**.
 
