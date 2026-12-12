@@ -11,4 +11,3 @@ tmp/
 **/dist/
 **/.aws-sam/
 **/*.tsbuildinfo
-rapiddispatch/design/

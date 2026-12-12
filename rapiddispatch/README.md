@@ -46,8 +46,6 @@ React Hook Form owns input registration, focus, field errors and submission stat
 
 TanStack Query owns separate booking-list, fleet, summary and selected-trip queries, plus create/assign/status mutations. The root `QueryProvider` creates a client per mounted app. Read requests consume cancellation signals and retry once; writes are not automatically retried. Offline requests use the HTTP error normalizer rather than remaining paused. Socket reconnect/events and settled mutations invalidate all dispatch query variants. Successful mutations seed the selected-trip cache. Pending IDs are derived from the mutation cache, so simultaneous requests keep their own loading indicators. Query errors show Retry; initial failures end the skeleton state, while failed background refreshes retain visible cached data.
 
-See [design QA](design-qa.md) for the selected reference, desktop comparison, mobile/tablet captures and verified interactions. The redesign retains Prisma, queues, tracing and the prepared Vercel import configuration.
-
 ## Tracing and structured logs
 
 Open **[Jaeger](http://localhost:16686)** after `docker compose up --build`. Compose runs pinned Jaeger **2.23.0** with an OTLP/HTTP receiver on localhost **4318**. Jaeger stores traces in memory for this local demo; restarting it clears that history. See the [Jaeger setup documentation](https://www.jaegertracing.io/docs/2.23/getting-started/).
