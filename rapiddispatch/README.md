@@ -10,14 +10,14 @@ From this directory:
 docker compose up --build
 ```
 
-Open **http://localhost:3000**. Compose starts PostgreSQL and LocalStack SQS, runs migrations and an idempotent seed, then starts the production app and a separate notification worker. No `.env` file or local Node installation is needed for Docker. First boot seeds 12 ambulances across Hyderabad and six fictional bookings at different stages.
+Open **http://localhost:3000**. Compose starts PostgreSQL and LocalStack SQS, runs migrations and an idempotent seed, then starts the production app, a WebSocket service, and a separate notification worker. No `.env` file or local Node installation is needed for Docker. First boot seeds 12 ambulances across Hyderabad and six fictional bookings at different stages.
 
 ```sh
 docker compose logs -f worker   # simulated SMS notifications
 docker compose down            # keep database volume
 ```
 
-The database is bound only to localhost on port **54329**; LocalStack is bound to localhost on **4566**. The development credentials in Compose are for this local assignment. Re-running setup never resets existing trips or ambulance availability.
+The database is bound only to localhost on port **54329**; LocalStack is bound to localhost on **4566**. The local socket service is bound to localhost on **3001**. The development credentials in Compose are for this local assignment. Re-running setup never resets existing trips or ambulance availability.
 
 ## Develop locally
 
@@ -32,9 +32,9 @@ npm run db:seed -- --demo
 npm run dev
 ```
 
-Development and production builds both use **Turbopack**. Components in `src/components/ui` are generated from **shadcn/ui**, with Radix primitives and Tailwind CSS. SWR handles polling every five seconds, refresh on focus, and revalidation after actions. There is no separate frontend API origin to configure.
+Development and production builds both use **Turbopack**. Components in `src/components/ui` are generated from **shadcn/ui**, with Radix primitives and Tailwind CSS. Native WebSockets invalidate SWR snapshots after committed booking/fleet changes. SWR also refreshes on focus and after actions; there is no periodic polling. There is no separate frontend API origin to configure.
 
-Run `npm run worker` in a second terminal to consume local SQS messages and log the simulated SMS. With `NOTIFICATION_MODE=after` (the local/Vercel default), API requests relay pending events to SQS after responding. The worker also relays pending events as a retry path. Docker sets `NOTIFICATION_MODE=worker` so its separate worker handles both relay and consumption. There is no in-process notification delivery in the deployed API.
+Run `npm run realtime` in a second terminal for socket updates with `next dev`. Keep the local `NEXT_PUBLIC_REALTIME_URL` from `.env.example`. Run `npm run worker` in a third terminal to consume local SQS messages and log the simulated SMS. With `NOTIFICATION_MODE=after` (the local/Vercel default), API requests relay pending events to SQS after responding. The worker also relays pending events as a retry path. Docker sets `NOTIFICATION_MODE=worker` so its separate worker handles both relay and consumption. There is no in-process notification delivery in the deployed API.
 
 ## Tests and checks
 
@@ -60,9 +60,9 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-Browser tests run against the seeded development database. They create fictional test trips, complete or cancel them, and leave their history available. Start the database, migrate and seed before running them. Playwright starts Next.js automatically if needed. Both desktop and mobile Chromium are covered. To use an existing Chrome installation, run `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`. Set `PLAYWRIGHT_BASE_URL` and `PLAYWRIGHT_SERVER_COMMAND` to target a different local port or production server.
+Browser tests run against the seeded development database. They create fictional test trips, complete or cancel them, and leave their history available. Start the database, migrate and seed before running them. Playwright starts Next.js and the local socket service automatically if needed. Both desktop and mobile Chromium are covered. To use an existing Chrome installation, run `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`. Set `PLAYWRIGHT_BASE_URL` and `PLAYWRIGHT_SERVER_COMMAND` to target a different local port or production server.
 
-Verified locally: **121 backend unit tests**, **29 frontend unit tests**, **26 PostgreSQL integration tests**, **5 real SQS/LocalStack integration tests**, and **12 desktop/mobile browser tests** pass. The domain rules and the in-memory queue/consumer retain full line and branch coverage. The SQS adapter and Lambda handler also have focused unit tests for acknowledgement, failure and partial-batch retry behavior. A local smoke check verified failed SQS publication, later recovery through `after()`, and consumption through the bundled Lambda handler. The SAM template passed static `cfn-lint` validation; it has not been deployed to AWS.
+Verified locally: **135 backend unit tests**, **36 frontend unit tests**, **29 PostgreSQL integration tests**, **5 real SQS/LocalStack integration tests**, and **14 desktop/mobile browser tests** pass. The domain rules and the in-memory queue/consumer retain full line and branch coverage. The SQS adapter and Lambda handler also have focused unit tests for acknowledgement, failure and partial-batch retry behavior. A local smoke check verified failed SQS publication, later recovery through `after()`, and consumption through the bundled Lambda handler. The SAM template passed static `cfn-lint` validation; it has not been deployed to AWS.
 
 Run the real SQS checks after LocalStack is healthy:
 
@@ -74,7 +74,7 @@ npm run build:consumer
 
 SQS tests create and remove uniquely named test queues. They allow only a localhost LocalStack endpoint and do not purge the application's queue.
 
-Coverage includes every pair of booking statuses (49 combinations), cancellation eligibility, nearest-vehicle ranking, ALS preference and BLS fallback, input validation, notification retries, competing assignments, same-booking double clicks, duplicate-assignment constraint enforcement, history, filtering, pagination, and competing consumers. Browser checks cover the whole trip, cancellation, validation, cross-dispatcher polling, API errors, and mobile layout.
+Coverage includes every pair of booking statuses (49 combinations), cancellation eligibility, nearest-vehicle ranking, ALS preference and BLS fallback, input validation, notification retries, competing assignments, same-booking double clicks, duplicate-assignment constraint enforcement, history, filtering, pagination, and competing consumers. Browser checks cover the whole trip, cancellation, validation, cross-dispatcher socket updates and reconnect recovery, API errors, and mobile layout.
 
 The repository-level GitHub Actions workflow runs formatting, lint, TypeScript, coverage, PostgreSQL integration tests, real LocalStack SQS tests, the Lambda bundle, a production build, and browser tests. If publishing this subdirectory as its own repository, copy `../.github/workflows/ci.yml` into it and remove its `rapiddispatch/` working-directory/path prefixes.
 
@@ -158,23 +158,25 @@ Grant the identity used by Vercel the output publisher policy (`sqs:SendMessage`
 
 ### Vercel application
 
-1. Push this repository to GitHub without squashing its implementation commits. Import it in Vercel with **Root Directory = `rapiddispatch`**, **Framework Preset = Next.js**, **Node.js = 22.x**, and **Build Command = `npm run build`**. If this app is the repository root, use `.` instead.
+1. Push this repository to GitHub without squashing its implementation commits. Import it in Vercel with **Root Directory = `rapiddispatch`**, **Framework Preset = Next.js**, **Node.js = 22.x**, and **Build Command = `npm run build`**. Keep **Fluid compute enabled**, which is required for WebSockets. If this app is the repository root, use `.` instead.
 2. Connect a hosted PostgreSQL database. Use a provider's **pooled, TLS-enabled** runtime URL. Set the server-only `DATABASE_URL`; do not use a `NEXT_PUBLIC_` prefix. See [Vercel's Postgres documentation](https://vercel.com/docs/postgres).
 3. Configure the following server-only environment variables. Never use LocalStack's `test` credentials in a cloud deployment.
 
-| Variable                                     | Vercel value                                                     |
-| -------------------------------------------- | ---------------------------------------------------------------- |
-| `DATABASE_URL`                               | Hosted PostgreSQL connection string                              |
-| `AWS_REGION`                                 | Region of the deployed SQS queue, e.g. `ap-south-1`              |
-| `SQS_QUEUE_URL`                              | `QueueUrl` from the SAM deployment outputs                       |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Credentials for the publisher identity                           |
-| `AWS_SESSION_TOKEN`                          | Also set if using temporary AWS credentials                      |
-| `NOTIFICATION_MODE`                          | `after`                                                          |
-| `CRON_SECRET`                                | A long random secret, e.g. generated with `openssl rand -hex 32` |
-| `SQS_ENDPOINT`                               | **Omit**; this variable is only for LocalStack                   |
+| Variable                                     | Vercel value                                                                                 |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                               | Hosted PostgreSQL connection string                                                          |
+| `REALTIME_DATABASE_URL`                      | Direct or session-pooled PostgreSQL URL supporting `LISTEN`; same database as `DATABASE_URL` |
+| `NEXT_PUBLIC_REALTIME_URL`                   | **Omit** on Vercel; browser uses same-origin `wss://<host>/api/realtime`                     |
+| `AWS_REGION`                                 | Region of the deployed SQS queue, e.g. `ap-south-1`                                          |
+| `SQS_QUEUE_URL`                              | `QueueUrl` from the SAM deployment outputs                                                   |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Credentials for the publisher identity                                                       |
+| `AWS_SESSION_TOKEN`                          | Also set if using temporary AWS credentials                                                  |
+| `NOTIFICATION_MODE`                          | `after`                                                                                      |
+| `CRON_SECRET`                                | A long random secret, e.g. generated with `openssl rand -hex 32`                             |
+| `SQS_ENDPOINT`                               | **Omit**; this variable is only for LocalStack                                               |
 
 4. Before serving traffic, run `npm run db:migrate` and `npm run db:seed -- --demo` against the hosted database from a trusted local shell. Supply `DATABASE_URL` through your local environment. Use a direct URL for migrations if the pooler does not support session-level advisory locks. Migrations do not run as a side effect of every build or preview deploy.
-5. Deploy, visit `/api/health`, then assign and complete a fictional trip. Check the Lambda logs for both notifications. Reviewer access must cover any deployment protection you enable. Preview deployments should have separate development resources.
+5. Deploy, visit `/api/health`, then open two dispatcher tabs and assign and complete a fictional trip. Confirm both boards update and the socket reconnects after the function duration limit. Check the Lambda logs for both notifications. Reviewer access must cover any deployment protection you enable. Preview deployments should have separate development resources.
 
 `vercel.json` schedules a **publication retry** daily at 00:00 UTC (05:30 IST). The protected endpoint publishes pending outbox rows to SQS and returns `{ "published": n }`; it never consumes messages. SQS retries already-published messages independently. The daily schedule fits [Hobby cron limits](https://vercel.com/docs/cron-jobs/usage-and-pricing#hobby-scheduling-limits). Vercel sends `Authorization: Bearer <CRON_SECRET>` automatically; absent/wrong credentials are rejected. See [securing cron jobs](https://vercel.com/docs/cron-jobs/manage-cron-jobs#securing-cron-jobs).
 
@@ -189,6 +191,7 @@ The app has no dispatcher authentication because it was not required. This is an
 - `src/server/bookings`: booking services, locking repository and response mapping.
 - `src/server/ambulances`, `src/server/reports`: fleet queries and overview/daily reports.
 - `src/server/queue`: queue contract, implementations and consumer.
+- `src/server/realtime`, `src/lib/realtime.ts`: PostgreSQL fanout, socket health and browser reconnect transport.
 - `src/app/api`: thin HTTP handlers with consistent errors.
 - `src/components/dispatch`: booking form, board, details, fleet and data fetching.
 - `db/migrations`, `scripts`: schema, idempotent setup, seed and relay/worker.
@@ -196,7 +199,7 @@ The app has no dispatcher authentication because it was not required. This is an
 
 Prisma 7 handles CRUD, relations and transaction boundaries through the PostgreSQL driver adapter. Parameterized SQL is limited to row locks and the pickup-time aggregate that Prisma cannot express directly. `prisma/schema.prisma` maps the existing tables; the numbered SQL migrations remain the schema source of truth so existing databases and the partial unique index are preserved. Use `npm run db:migrate` to apply them; do not use `prisma db push` against this schema.
 
-There are no migration resets during this upgrade. Migration 003 adds a nullable ETA and changes priority to a PostgreSQL enum ordered critical/urgent/normal, so pagination remains ordered in the database. Existing bookings and notification records are preserved. API logic stays outside Next.js handlers and is exercised against a dedicated PostgreSQL test database. There is one Next.js app to deploy and no cross-origin configuration.
+There are no migration resets during this upgrade. Migration 003 adds a nullable ETA and changes priority to a PostgreSQL enum ordered critical/urgent/normal, so pagination remains ordered in the database. Existing bookings and notification records are preserved. API logic stays outside Next.js handlers and is exercised against a dedicated PostgreSQL test database. Vercel serves the REST API and WebSocket endpoint from one Next.js app. Docker and plain `next dev` use the separate local WebSocket service.
 
 ## API documentation
 
@@ -224,7 +227,15 @@ Booking writes are decoupled from SQS by the transactional outbox. Consumer fail
 
 ### Real-time sockets
 
-The board keeps five-second polling with refresh on focus and immediate revalidation after mutations. The assignment explicitly permits polling. Sockets are unnecessary for this board's current requirements; they would become useful for live GPS or stricter instant-update requirements. This is a scope choice: [Vercel now supports WebSockets](https://vercel.com/changelog/websocket-support-is-now-generally-available).
+The board uses native WebSockets. Migration 004 adds statement triggers on bookings and ambulances. PostgreSQL `NOTIFY` emits only after commit, coalesces identical changes within a transaction, and reaches every listening API instance. The signal contains only `{ "type": "dispatch.changed" }`; patient data stays in the REST response. The separate SQS queue continues to deliver notifications.
+
+Each instance shares one dedicated PostgreSQL `LISTEN` connection while dispatchers are connected. Set `REALTIME_DATABASE_URL` to a direct or **session-pooled** connection to the same database; a transaction pooler cannot preserve `LISTEN`. It falls back to `DATABASE_URL` locally. This uses PostgreSQL fanout instead of adding Redis. Budget one extra session per active socket-serving instance and check the provider's direct connection limits.
+
+The server sends `{ "type": "ready" }` only after `LISTEN` is established. The browser refreshes its complete snapshot on ready and coalesces change bursts over 100 ms. Reconnect uses exponential backoff with jitter (up to 15 seconds plus jitter); each reconnect fetches current data, so disconnected changes are recovered. Server ping/pong and 25-second heartbeat frames detect dead connections; the browser reconnects if it hears nothing for 60 seconds. A database-listener failure disconnects sockets to force resubscription. The header distinguishes live, connecting and reconnecting states. Refresh on focus and manual refresh remain available.
+
+On Vercel, `/api/realtime` uses the stable `upgradeWebSocket` API from `@vercel/functions` with a 300-second function duration. Vercel closes sockets when their function lifetime expires; the reconnect flow handles that. See [Vercel WebSocket documentation](https://vercel.com/docs/functions/websockets). Plain `next dev` and the standalone Docker app use `npm run realtime` on port 3001 instead; that service restricts upgrades to `REALTIME_ALLOWED_ORIGINS` (default local port-3000 origins). The Vercel route permits only its own origin. Both accept only read-only subscriptions and cap inbound payloads at 1 KiB and outbound buffering at 64 KiB. Origin checks are not dispatcher authentication.
+
+Real PostgreSQL/socket integration tests verify fanout across two independent hubs, commit/rollback behavior, read-only enforcement and listener failure. Browser tests verify two dispatchers synchronize within three seconds and recover missed changes after disconnect. Cloud function recycling and hosted connection limits still need a deployed smoke check.
 
 ### Global errors
 
@@ -243,7 +254,7 @@ All mutation/query handlers use the central `route()` wrapper: input errors map 
 - Add real SMS delivery with event-ID deduplication, outbox publication backoff and DLQ monitoring/redrive operations.
 - Fleet positions are seeded. ETA uses an assumed 25 km/h; road routing, live GPS and traffic are outside scope.
 - Overview metrics are all-time; the separate daily endpoint uses IST creation-day cohorts. The SQS/Lambda template is included but has not been deployed to AWS. No screen recording is included.
-- Polling is intentionally simple; cursor pagination and push updates would suit a larger dispatch operation.
+- Pagination uses offsets; a larger operation may need cursors and narrower subscription topics to reduce full-board revalidation.
 - Keep the hosted database near the Vercel execution region and monitor connection limits before scaling.
 
 ## AI usage note (review before submitting)
@@ -256,4 +267,5 @@ All mutation/query handlers use the central `route()` wrapper: input errors map 
 6. Database concurrency tests checked the locking strategy instead of relying on mocked assignment behavior.
 7. Codex replaced the custom database queue with SQS/LocalStack, preserving publication safety through a transactional outbox.
 8. Codex added Prisma, frontend unit tests, centralized error coverage, Fumadocs/OpenAPI, daily reporting and ETA tests.
-9. The candidate must review the code and describe their own corrections and decisions honestly before submission.
+9. Codex added native WebSockets, transactional PostgreSQL fanout, reconnect handling and socket tests.
+10. The candidate must review the code and describe their own corrections and decisions honestly before submission.

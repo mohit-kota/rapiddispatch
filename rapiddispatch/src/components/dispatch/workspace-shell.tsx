@@ -12,6 +12,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import type { ConnectionState } from "@/lib/realtime";
 import { cn } from "@/lib/utils";
 export type DispatchView = "dispatch" | "fleet" | "history";
 const navigation = [
@@ -24,6 +25,7 @@ export function WorkspaceShell({
   view,
   onViewChange,
   activeCount,
+  connection,
   connectionError,
   lastSync,
   children,
@@ -31,6 +33,7 @@ export function WorkspaceShell({
   view: DispatchView;
   onViewChange: (view: DispatchView) => void;
   activeCount: number | null;
+  connection: ConnectionState;
   connectionError: string;
   lastSync: Date | null;
   children: ReactNode;
@@ -137,7 +140,7 @@ export function WorkspaceShell({
             <span
               className={cn(
                 "flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-medium",
-                connectionError
+                connectionError || connection !== "connected"
                   ? "bg-amber-50 text-amber-700"
                   : "bg-emerald-50 text-emerald-700",
               )}
@@ -145,14 +148,18 @@ export function WorkspaceShell({
               <span
                 className={cn(
                   "size-1.5 rounded-full",
-                  connectionError ? "bg-amber-500" : "bg-emerald-500",
+                  connectionError || connection !== "connected"
+                    ? "bg-amber-500"
+                    : "bg-emerald-500",
                 )}
               />
               {connectionError
                 ? "Connection interrupted"
-                : lastSync
-                  ? "Live updates"
-                  : "Connecting"}
+                : connection === "reconnecting"
+                  ? "Reconnecting"
+                  : connection === "connected" && lastSync
+                    ? "Live updates"
+                    : "Connecting"}
             </span>
             <span className="hidden border-l pl-4 text-[11px] text-stone-400 sm:block">
               Hyderabad, IN <span className="ml-1.5 text-stone-600">IST</span>

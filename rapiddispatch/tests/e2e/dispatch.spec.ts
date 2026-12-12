@@ -134,11 +134,70 @@ test("booking form validates missing data and supports cancellation", async ({
   ).toBe("cancelled");
 });
 
-test("board picks up another dispatcher's changes without reloading", async ({
+test("socket events synchronize two dispatchers without polling or reloading", async ({
   page,
   request,
 }) => {
-  const patient = `Polling Demo ${Date.now()}`;
+  await page.goto("/");
+  await expect(page.getByText("Live updates", { exact: true })).toBeVisible();
+  const second = await page.context().newPage();
+  await second.goto("/");
+  await expect(second.getByText("Live updates", { exact: true })).toBeVisible();
+  const patient = `Socket Demo ${Date.now()}`;
+  const response = await request.post("/api/bookings", {
+    data: {
+      patientName: patient,
+      phone: "+919000000333",
+      pickup: { latitude: 17.43, longitude: 78.4 },
+      destinationHospital: "Demo Hospital",
+      priority: "critical",
+    },
+  });
+  expect(response.status()).toBe(201);
+  const booking = await response.json();
+  try {
+    const card = page.getByTestId("booking-card").filter({ hasText: patient });
+    const otherCard = second
+      .getByTestId("booking-card")
+      .filter({ hasText: patient });
+    await expect(card).toBeVisible({ timeout: 3000 });
+    await expect(otherCard).toBeVisible({ timeout: 3000 });
+    await otherCard
+      .getByRole("button", { name: "Assign nearest", exact: true })
+      .click();
+    await expect(card.getByText("Assigned", { exact: true })).toBeVisible({
+      timeout: 3000,
+    });
+  } finally {
+    await request.patch(`/api/bookings/${booking.id}/status`, {
+      data: { status: "cancelled" },
+    });
+    await second.close();
+  }
+});
+
+test("socket reconnect refreshes changes missed while disconnected", async ({
+  page,
+  request,
+}) => {
+  let allowConnections = true;
+  let disconnect: (() => void) | undefined;
+  await page.routeWebSocket("**/api/realtime", (socket) => {
+    if (!allowConnections) {
+      void socket.close();
+      return;
+    }
+    socket.connectToServer();
+    disconnect = () => {
+      void socket.close({ code: 1012, reason: "test reconnect" });
+    };
+  });
+  await page.goto("/");
+  await expect(page.getByText("Live updates", { exact: true })).toBeVisible();
+  allowConnections = false;
+  disconnect!();
+  await expect(page.getByText("Reconnecting", { exact: true })).toBeVisible();
+  const patient = `Offline Demo ${Date.now()}`;
   const response = await request.post("/api/bookings", {
     data: {
       patientName: patient,
@@ -149,22 +208,19 @@ test("board picks up another dispatcher's changes without reloading", async ({
     },
   });
   const booking = await response.json();
-  await page.goto("/");
-  const card = page.getByTestId("booking-card").filter({ hasText: patient });
-  await expect(card).toBeVisible();
-  expect((await request.post(`/api/bookings/${booking.id}/assign`)).ok()).toBe(
-    true,
-  );
-  await expect(card.getByText("Assigned", { exact: true })).toBeVisible({
-    timeout: 12000,
-  });
-  expect(
-    (
-      await request.patch(`/api/bookings/${booking.id}/status`, {
-        data: { status: "cancelled" },
-      })
-    ).ok(),
-  ).toBe(true);
+  try {
+    const card = page.getByTestId("booking-card").filter({ hasText: patient });
+    await expect(card).toHaveCount(0);
+    allowConnections = true;
+    await expect(page.getByText("Live updates", { exact: true })).toBeVisible({
+      timeout: 10000,
+    });
+    await expect(card).toBeVisible({ timeout: 3000 });
+  } finally {
+    await request.patch(`/api/bookings/${booking.id}/status`, {
+      data: { status: "cancelled" },
+    });
+  }
 });
 
 test("fleet view is usable and the page has no horizontal overflow", async ({

@@ -17,6 +17,36 @@ export default function ApiDocs() {
         deployment; use fictional data only.
       </DocsDescription>
       <DocsBody>
+        <section id="realtime" className="mb-12">
+          <h2>Live dispatcher updates</h2>
+          <p>
+            Connect a native WebSocket to /api/realtime on Vercel (same origin),
+            or ws://localhost:3001/api/realtime locally. This is a read-only
+            subscription; use the REST endpoints below for changes.
+          </p>
+          <ul>
+            <li>
+              <code>{'{"type":"ready"}'}</code>: subscription established; fetch
+              a complete snapshot, including after reconnect.
+            </li>
+            <li>
+              <code>{'{"type":"dispatch.changed"}'}</code>: a booking or
+              ambulance change committed; re-fetch the current board, fleet,
+              summary and open booking.
+            </li>
+            <li>
+              <code>{'{"type":"heartbeat"}'}</code>: connection health, sent
+              every 25 seconds.
+            </li>
+          </ul>
+          <p>
+            Signals contain no patient data. Reconnect with backoff and refresh
+            on ready to recover missed changes. HTTP requests without an upgrade
+            return 426, rejected origins return 403, and client messages close
+            the socket with code 1008. Sockets close on database failure or
+            function expiry; reconnect rather than treating them as permanent.
+          </p>
+        </section>
         {apiOperations.map(({ path, method, operation }) => (
           <section
             key={`${method}:${path}`}

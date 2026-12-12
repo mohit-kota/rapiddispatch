@@ -29,6 +29,7 @@ jobs:
       AWS_SECRET_ACCESS_KEY: test
       SQS_ENDPOINT: http://localhost:4566
       SQS_QUEUE_URL: http://localhost:4566/queue/ap-south-1/000000000000/rapiddispatch-notifications
+      NEXT_PUBLIC_REALTIME_URL: ws://127.0.0.1:3001/api/realtime
       PLAYWRIGHT_SERVER_COMMAND: npm start -- --hostname 127.0.0.1
     steps:
       - uses: actions/checkout@v4

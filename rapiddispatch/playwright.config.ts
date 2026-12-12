@@ -18,12 +18,20 @@ export default defineConfig({
       use: { ...devices["iPhone 13"], defaultBrowserType: "chromium" },
     },
   ],
-  webServer: {
-    command:
-      process.env.PLAYWRIGHT_SERVER_COMMAND ??
-      "npm run dev -- --hostname 127.0.0.1",
-    url: "http://127.0.0.1:3000/api/health",
-    reuseExistingServer: !process.env.CI,
-    timeout: 120000,
-  },
+  webServer: [
+    {
+      command:
+        process.env.PLAYWRIGHT_SERVER_COMMAND ??
+        "npm run dev -- --hostname 127.0.0.1",
+      env: { NEXT_PUBLIC_REALTIME_URL: "ws://127.0.0.1:3001/api/realtime" },
+      url: "http://127.0.0.1:3000/api/health",
+      reuseExistingServer: !process.env.CI,
+      timeout: 120000,
+    },
+    {
+      command: "npm run realtime",
+      url: "http://127.0.0.1:3001/health",
+      reuseExistingServer: !process.env.CI,
+    },
+  ],
 });

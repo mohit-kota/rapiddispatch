@@ -114,6 +114,7 @@ export function Dashboard() {
         onViewChange={changeView}
         activeCount={activeCount}
         connectionError={data.error}
+        connection={data.connection}
         lastSync={data.lastSync}
       >
         <div className="mb-7 flex flex-wrap items-center justify-between gap-4">
@@ -254,7 +255,7 @@ export function Dashboard() {
               <div className="flex gap-2 px-1 text-[10px] leading-relaxed text-stone-400">
                 <Radio className="mt-0.5 size-3 shrink-0" />
                 <p>
-                  Board refreshes every 5 seconds.
+                  Live updates via WebSocket.
                   <br />
                   {data.lastSync
                     ? `Last synced ${data.lastSync.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Asia/Kolkata" })} IST`

@@ -50,6 +50,8 @@ services:
     build:
       context: .
       target: runner
+      args:
+        NEXT_PUBLIC_REALTIME_URL: ws://localhost:3001/api/realtime
     environment:
       DATABASE_URL: postgresql://dispatch:dispatch@db:5432/rapiddispatch
       NOTIFICATION_MODE: worker
@@ -76,6 +78,30 @@ services:
         ]
       interval: 10s
       timeout: 5s
+      retries: 10
+  realtime:
+    build:
+      context: .
+      target: tools
+    environment:
+      DATABASE_URL: postgresql://dispatch:dispatch@db:5432/rapiddispatch
+    command: ["npm", "run", "realtime"]
+    init: true
+    ports:
+      - "127.0.0.1:3001:3001"
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
       retries: 10
   worker:
     build:
