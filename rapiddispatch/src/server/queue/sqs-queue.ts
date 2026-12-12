@@ -1,3 +1,10 @@
+import { SpanKind } from "@opentelemetry/api";
+import { logger } from "../observability/logger";
+import {
+  captureTraceContext,
+  extractTraceContext,
+  withSpan,
+} from "../observability/tracing";
 import {
   DeleteMessageCommand,
   ReceiveMessageCommand,
@@ -19,11 +26,37 @@ export class SqsQueue implements NotificationQueue {
   ) {}
 
   async publish(event: NotificationEvent): Promise<void> {
-    await this.client.send(
-      new SendMessageCommand({
-        QueueUrl: this.queueUrl,
-        MessageBody: JSON.stringify(event),
-      }),
+    await withSpan(
+      "notifications.publish",
+      async () => {
+        const traceContext = captureTraceContext();
+        await this.client.send(
+          new SendMessageCommand({
+            QueueUrl: this.queueUrl,
+            MessageBody: JSON.stringify({
+              ...event,
+              ...(traceContext && { traceContext }),
+            }),
+          }),
+        );
+        logger.info(
+          {
+            eventId: event.id,
+            bookingId: event.bookingId,
+            eventType: event.type,
+          },
+          "notification.published",
+        );
+      },
+      {
+        kind: SpanKind.PRODUCER,
+        attributes: {
+          "messaging.system": "aws_sqs",
+          "messaging.operation.name": "publish",
+          "messaging.message.id": event.id,
+        },
+      },
+      extractTraceContext(event.traceContext),
     );
   }
 
@@ -41,16 +74,47 @@ export class SqsQueue implements NotificationQueue {
       try {
         if (!message.Body || !message.ReceiptHandle)
           throw new Error("SQS message is missing its body or receipt handle.");
-        await handler(notificationEventSchema.parse(JSON.parse(message.Body)));
-        await this.client.send(
-          new DeleteMessageCommand({
-            QueueUrl: this.queueUrl,
-            ReceiptHandle: message.ReceiptHandle,
-          }),
+        const event = notificationEventSchema.parse(JSON.parse(message.Body));
+        await withSpan(
+          "notifications.process",
+          async () => {
+            try {
+              await handler(event);
+              await this.client.send(
+                new DeleteMessageCommand({
+                  QueueUrl: this.queueUrl,
+                  ReceiptHandle: message.ReceiptHandle,
+                }),
+              );
+              logger.info(
+                { eventId: event.id, messageId: message.MessageId },
+                "notification.acknowledged",
+              );
+            } catch (err) {
+              logger.error(
+                { err, eventId: event.id, messageId: message.MessageId },
+                "notification.processing_failed",
+              );
+              throw err;
+            }
+          },
+          {
+            kind: SpanKind.CONSUMER,
+            attributes: {
+              "messaging.system": "aws_sqs",
+              "messaging.operation.name": "process",
+              "messaging.message.id": event.id,
+            },
+          },
+          extractTraceContext(event.traceContext),
         );
         processed++;
       } catch (error) {
         // Do not acknowledge failures; SQS retries them after the visibility timeout.
+        logger.error(
+          { err: error, messageId: message.MessageId },
+          "notification.retry_pending",
+        );
         failures.push(error);
       }
     }

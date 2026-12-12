@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { logger } from "../observability/logger";
+import { withSpan } from "../observability/tracing";
 import { Client } from "pg";
 import { WebSocket } from "ws";
 
@@ -10,19 +13,40 @@ export class DispatchHub {
   constructor(private readonly connectionString: string) {}
 
   attach(socket: WebSocket): void {
+    const connectionId = randomUUID();
+    const started = performance.now();
+    let correlation: { traceId?: string; spanId?: string } = {};
     this.sockets.set(socket, true);
     socket.on("pong", () => this.sockets.set(socket, true));
     socket.on("message", () => socket.close(1008, "Read-only channel"));
     socket.on("error", () => socket.terminate());
-    socket.once("close", () => {
+    socket.once("close", (code: number) => {
+      logger.info(
+        {
+          connectionId,
+          ...correlation,
+          code,
+          durationMs: Math.round(performance.now() - started),
+        },
+        "realtime.disconnected",
+      );
       this.sockets.delete(socket);
       if (!this.sockets.size) this.stop();
     });
     if (!this.listener) this.start();
     // Establish LISTEN before ready: the browser then fetches a complete snapshot.
-    void this.listener!.ready.then(() =>
-      this.send(socket, '{"type":"ready"}'),
-    ).catch(() => undefined);
+    const ready = this.listener!.ready;
+    void withSpan("realtime.subscribe", async (span) => {
+      const { traceId, spanId } = span.spanContext();
+      if (traceId !== "0".repeat(32)) correlation = { traceId, spanId };
+      await ready;
+      this.send(socket, '{"type":"ready"}');
+      if (socket.readyState === WebSocket.OPEN)
+        logger.info(
+          { connectionId, clients: this.sockets.size },
+          "realtime.subscribed",
+        );
+    }).catch(() => undefined);
   }
 
   private start(): void {
@@ -32,8 +56,12 @@ export class DispatchHub {
       keepAlive: true,
       application_name: "rapiddispatch-realtime",
     });
-    const fail = () => {
+    const fail = (err?: unknown) => {
       if (this.listener?.client !== client) return;
+      logger.error(
+        { err, clients: this.sockets.size },
+        "realtime.listener_failed",
+      );
       this.stop();
       for (const socket of this.sockets.keys()) socket.terminate();
     };
@@ -49,8 +77,7 @@ export class DispatchHub {
     });
     this.listener = { client, ready };
     void ready.catch((error: unknown) => {
-      console.error("Realtime database listener failed", error);
-      fail();
+      fail(error);
     });
     this.heartbeat = setInterval(() => {
       for (const [socket, alive] of this.sockets) {

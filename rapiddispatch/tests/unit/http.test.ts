@@ -1,3 +1,4 @@
+import { logger } from "@/server/observability/logger";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
@@ -36,7 +37,7 @@ describe("central API error handling", () => {
   ] as const)(
     "maps Prisma %s to %i without exposing internals",
     async (code, status) => {
-      vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.spyOn(logger, "error").mockImplementation(() => {});
       const error = new Prisma.PrismaClientKnownRequestError(
         "database-password-must-not-leak",
         { code, clientVersion: "7" },
@@ -52,7 +53,7 @@ describe("central API error handling", () => {
     expect(apiError(new SyntaxError("bad JSON")).status).toBe(400);
   });
   it("correlates unexpected failures with a request ID and logs the exception", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const log = vi.spyOn(logger, "error").mockImplementation(() => {});
     const response = await route(async () => {
       throw new Error("secret SQL details");
     })();

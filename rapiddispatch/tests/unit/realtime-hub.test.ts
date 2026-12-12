@@ -1,3 +1,4 @@
+import { logger } from "@/server/observability/logger";
 import { EventEmitter } from "node:events";
 import { Client } from "pg";
 import { WebSocket } from "ws";
@@ -93,7 +94,7 @@ it("terminates a slow client instead of buffering unbounded data", async () => {
 });
 
 it("disconnects on listener setup failure and allows a new subscription", async () => {
-  const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const log = vi.spyOn(logger, "error").mockImplementation(() => undefined);
   listener.query.mockRejectedValueOnce(new Error("database unavailable"));
   const hub = new DispatchHub("postgresql://test");
   const socket = attach(hub);

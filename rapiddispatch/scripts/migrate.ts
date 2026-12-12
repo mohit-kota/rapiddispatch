@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { logger } from "../src/server/observability/logger";
 import { readdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { getPool } from "../src/server/db";
@@ -27,7 +28,7 @@ async function migrate(): Promise<void> {
           name,
         ]);
         await client.query("COMMIT");
-        console.info(`Applied ${name}`);
+        logger.info({ migration: name }, "migration.applied");
       } catch (error) {
         await client.query("ROLLBACK");
         throw error;
@@ -40,6 +41,6 @@ async function migrate(): Promise<void> {
   }
 }
 migrate().catch((error: unknown) => {
-  console.error(error);
+  logger.fatal({ err: error }, "migrate.failed");
   process.exitCode = 1;
 });

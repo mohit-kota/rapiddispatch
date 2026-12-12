@@ -1,5 +1,15 @@
 name: rapiddispatch
+x-observability: &observability
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+  OTEL_TRACES_SAMPLER: parentbased_traceidratio
+  OTEL_TRACES_SAMPLER_ARG: "1"
+  LOG_LEVEL: ${LOG_LEVEL:-info}
 services:
+  jaeger:
+    image: cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:16686:16686"
+      - "127.0.0.1:4318:4318"
   db:
     image: postgres:17-alpine
     environment:
@@ -53,6 +63,8 @@ services:
       args:
         NEXT_PUBLIC_REALTIME_URL: ws://localhost:3001/api/realtime
     environment:
+      <<: *observability
+      OTEL_SERVICE_NAME: rapiddispatch-api
       DATABASE_URL: postgresql://dispatch:dispatch@db:5432/rapiddispatch
       NOTIFICATION_MODE: worker
       AWS_REGION: ap-south-1
@@ -84,6 +96,8 @@ services:
       context: .
       target: tools
     environment:
+      <<: *observability
+      OTEL_SERVICE_NAME: rapiddispatch-realtime
       DATABASE_URL: postgresql://dispatch:dispatch@db:5432/rapiddispatch
     command: ["npm", "run", "realtime"]
     init: true
@@ -108,6 +122,8 @@ services:
       context: .
       target: tools
     environment:
+      <<: *observability
+      OTEL_SERVICE_NAME: rapiddispatch-worker
       DATABASE_URL: postgresql://dispatch:dispatch@db:5432/rapiddispatch
       AWS_REGION: ap-south-1
       AWS_ACCESS_KEY_ID: test

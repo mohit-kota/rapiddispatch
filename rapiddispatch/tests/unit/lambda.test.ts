@@ -1,3 +1,4 @@
+import { logger } from "@/server/observability/logger";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { handler } from "@/server/queue/lambda";
 const event = {
@@ -13,8 +14,8 @@ afterEach(() => {
 });
 describe("SQS-triggered Lambda consumer", () => {
   it("logs valid events and returns only the failed message IDs", async () => {
-    const log = vi.spyOn(console, "info").mockImplementation(() => {});
-    vi.spyOn(console, "error").mockImplementation(() => {});
+    const log = vi.spyOn(logger, "info").mockImplementation(() => {});
+    vi.spyOn(logger, "error").mockImplementation(() => {});
     expect(
       await handler({
         Records: [
@@ -31,14 +32,17 @@ describe("SQS-triggered Lambda consumer", () => {
     });
     expect(log).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledWith(
-      expect.stringContaining("trip is complete"),
+      expect.objectContaining({
+        message: expect.stringContaining("trip is complete"),
+      }),
+      "notification.simulated",
     );
   });
   it("reports a failed notification for retry", async () => {
-    vi.spyOn(console, "info").mockImplementation(() => {
+    vi.spyOn(logger, "info").mockImplementation(() => {
       throw new Error("Logging failed");
     });
-    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(logger, "error").mockImplementation(() => {});
     expect(
       await handler({
         Records: [{ messageId: "retry", body: JSON.stringify(event) }],

@@ -1,3 +1,4 @@
+import { logger } from "./observability/logger";
 import { after } from "next/server";
 import { getDb } from "./db";
 import { publishOutbox } from "./queue/outbox";
@@ -9,10 +10,7 @@ export function scheduleNotifications(): void {
     try {
       await publishOutbox(getDb(), getSqsQueue());
     } catch (error) {
-      console.error(
-        "SQS publication failed; pending events will be retried.",
-        error,
-      );
+      logger.error({ err: error }, "notification.publication_retry_pending");
     }
   });
 }

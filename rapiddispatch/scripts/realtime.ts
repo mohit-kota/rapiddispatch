@@ -1,10 +1,16 @@
 import "dotenv/config";
+import { logger } from "../src/server/observability/logger";
+import {
+  registerTracing,
+  shutdownTracing,
+} from "../src/server/observability/register";
 import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
 import { getDispatchHub } from "../src/server/realtime/hub";
 import { isAllowedOrigin } from "../src/server/realtime/origin";
 
 // Plain next dev/standalone do not expose upgrades; Vercel uses /api/realtime instead.
+registerTracing("rapiddispatch-realtime");
 const hub = getDispatchHub();
 const port = Number(process.env.REALTIME_PORT ?? 3001);
 const origins = (
@@ -26,13 +32,13 @@ server.on("upgrade", (request, socket, head) => {
   }
   sockets.handleUpgrade(request, socket, head, (ws) => hub.attach(ws));
 });
-server.listen(port, "0.0.0.0", () =>
-  console.info(`Realtime listening on :${port}`),
-);
+server.listen(port, "0.0.0.0", () => logger.info({ port }, "realtime.started"));
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {
     for (const socket of sockets.clients) socket.terminate();
     sockets.close();
-    server.close();
+    server.close(() => {
+      void shutdownTracing();
+    });
   });
 }

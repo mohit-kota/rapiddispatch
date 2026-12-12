@@ -17,6 +17,13 @@ export default function ApiDocs() {
         deployment; use fictional data only.
       </DocsDescription>
       <DocsBody>
+        <p>
+          For debugging, copy X-Request-ID from a response to find its JSON
+          logs. When tracing is enabled, X-Trace-ID links the request, Prisma
+          operations and queued notification processing in Jaeger. The local
+          trace viewer runs at http://localhost:16686. Unsampled trace IDs
+          remain in logs.
+        </p>
         <section id="realtime" className="mb-12">
           <h2>Live dispatcher updates</h2>
           <p>

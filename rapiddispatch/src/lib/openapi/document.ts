@@ -17,6 +17,17 @@ import {
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
 const jsonResponse = (schema: object, description = "Successful response") => ({
   description,
+  headers: {
+    "X-Request-ID": {
+      description: "Request correlation ID, also included in server logs.",
+      schema: { type: "string" as const },
+    },
+    "X-Trace-ID": {
+      description:
+        "OpenTelemetry trace ID when tracing is enabled; sampled traces can be opened in Jaeger.",
+      schema: { type: "string" as const },
+    },
+  },
   content: { "application/json": { schema } },
 });
 const errors = {

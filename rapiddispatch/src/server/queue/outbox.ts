@@ -1,5 +1,5 @@
-import type { Prisma } from "@/generated/prisma/client";
-import type { Database } from "../db";
+import { captureTraceContext } from "../observability/tracing";
+import type { Database, Transaction } from "../db";
 import {
   notificationEventSchema,
   type NotificationEvent,
@@ -7,11 +7,15 @@ import {
 } from "./queue";
 
 export async function recordNotification(
-  tx: Prisma.TransactionClient,
+  tx: Transaction,
   event: NotificationEvent,
 ): Promise<void> {
+  const traceContext = captureTraceContext();
   await tx.notificationOutbox.create({
-    data: { id: event.id, payload: event },
+    data: {
+      id: event.id,
+      payload: { ...event, ...(traceContext && { traceContext }) },
+    },
   });
 }
 export async function publishOutbox(

@@ -1,11 +1,10 @@
-import type { Prisma } from "@/generated/prisma/client";
 import { AppError } from "@/lib/domain/errors";
 import type { Booking } from "@/lib/domain/types";
-import type { Database } from "../db";
+import type { Database, Transaction } from "../db";
 import { bookingInclude, toBooking } from "./mapper";
 
 export async function getBooking(
-  db: Database | Prisma.TransactionClient,
+  db: Database | Transaction,
   id: string,
 ): Promise<Booking> {
   const row = await db.booking.findUnique({
@@ -16,7 +15,7 @@ export async function getBooking(
   return toBooking(row);
 }
 export async function lockBooking(
-  tx: Prisma.TransactionClient,
+  tx: Transaction,
   id: string,
 ): Promise<Booking> {
   // Prisma does not expose row locks; this parameterized query serializes status changes.

@@ -7,6 +7,12 @@ export const notificationEventSchema = z.object({
   patientName: z.string(),
   phone: z.string(),
   vehicleNumber: z.string(),
+  traceContext: z
+    .object({
+      traceparent: z.string().max(256),
+      tracestate: z.string().max(512).optional(),
+    })
+    .optional(),
 });
 export type NotificationEvent = z.infer<typeof notificationEventSchema>;
 export type NotificationHandler = (event: NotificationEvent) => Promise<void>;

@@ -46,13 +46,19 @@ jobs:
       - run: npm run test:integration
       - run: docker compose up -d --wait localstack
       - run: npm run test:sqs
-      - run: npm run build:consumer
+      - run: npm run test:consumer
       - run: npm run db:migrate && npm run db:seed -- --demo
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+      - run: docker compose up -d --build --wait
+      - run: npm run test:observability
+      - run: docker compose logs --no-color > ../docker-services.log
+        if: failure()
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: browser-test-results
-          path: rapiddispatch/test-results
+          path: |
+            rapiddispatch/test-results
+            docker-services.log

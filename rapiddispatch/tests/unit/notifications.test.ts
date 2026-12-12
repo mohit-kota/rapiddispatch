@@ -1,3 +1,4 @@
+import { logger } from "@/server/observability/logger";
 import { describe, expect, it, vi } from "vitest";
 import { InMemoryQueue, type NotificationEvent } from "@/server/queue/queue";
 import { consumeNotifications, smsText } from "@/server/queue/consumer";
@@ -43,4 +44,25 @@ describe("notification queue and consumer", () => {
       "trip is complete",
     );
   });
+});
+
+it("writes the worker's default notification log without recipient details", async () => {
+  const log = vi.spyOn(logger, "info").mockImplementation(() => undefined);
+  try {
+    const queue = new InMemoryQueue();
+    await queue.publish(event);
+    expect(await consumeNotifications(queue)).toBe(1);
+    expect(log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventId: event.id,
+        bookingId: event.bookingId,
+        to: "[REDACTED]",
+      }),
+      "notification.simulated",
+    );
+    expect(JSON.stringify(log.mock.calls)).not.toContain(event.patientName);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(event.phone);
+  } finally {
+    log.mockRestore();
+  }
 });

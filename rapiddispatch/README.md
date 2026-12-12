@@ -10,7 +10,7 @@ From this directory:
 docker compose up --build
 ```
 
-Open **http://localhost:3000**. Compose starts PostgreSQL and LocalStack SQS, runs migrations and an idempotent seed, then starts the production app, a WebSocket service, and a separate notification worker. No `.env` file or local Node installation is needed for Docker. First boot seeds 12 ambulances across Hyderabad and six fictional bookings at different stages.
+Open **http://localhost:3000**. Compose starts PostgreSQL and LocalStack SQS, runs migrations and an idempotent seed, then starts the production app, a WebSocket service, a separate notification worker, and Jaeger. No `.env` file or local Node installation is needed for Docker. First boot seeds 12 ambulances across Hyderabad and six fictional bookings at different stages.
 
 ```sh
 docker compose logs -f worker   # simulated SMS notifications
@@ -26,7 +26,7 @@ Use Node **22.19+ (22.x)**, npm, and Docker:
 ```sh
 npm ci
 cp .env.example .env
-docker compose up -d db localstack
+docker compose up -d db localstack jaeger
 npm run db:migrate
 npm run db:seed -- --demo
 npm run dev
@@ -35,6 +35,37 @@ npm run dev
 Development and production builds both use **Turbopack**. Components in `src/components/ui` are generated from **shadcn/ui**, with Radix primitives and Tailwind CSS. Native WebSockets invalidate SWR snapshots after committed booking/fleet changes. SWR also refreshes on focus and after actions; there is no periodic polling. There is no separate frontend API origin to configure.
 
 Run `npm run realtime` in a second terminal for socket updates with `next dev`. Keep the local `NEXT_PUBLIC_REALTIME_URL` from `.env.example`. Run `npm run worker` in a third terminal to consume local SQS messages and log the simulated SMS. With `NOTIFICATION_MODE=after` (the local/Vercel default), API requests relay pending events to SQS after responding. The worker also relays pending events as a retry path. Docker sets `NOTIFICATION_MODE=worker` so its separate worker handles both relay and consumption. There is no in-process notification delivery in the deployed API.
+
+## Tracing and structured logs
+
+Open **[Jaeger](http://localhost:16686)** after `docker compose up --build`. Compose runs pinned Jaeger **2.23.0** with an OTLP/HTTP receiver on localhost **4318**. Jaeger stores traces in memory for this local demo; restarting it clears that history. See the [Jaeger setup documentation](https://www.jaegertracing.io/docs/2.23/getting-started/).
+
+**Debug a request:**
+
+1. Make a booking or assign an ambulance. In browser DevTools → Network, copy the response's **`X-Trace-ID`**. **`X-Request-ID`** is available even when tracing is disabled.
+2. In Jaeger, choose `rapiddispatch-api`, or open `http://localhost:16686/trace/<trace-id>`. Inspect API duration/status, Prisma model operations and raw-lock operation spans. Query arguments and SQL values are not attached.
+3. An assignment/completion persists W3C trace context in its transactional outbox event. The publisher resumes that trace and sends its context in the SQS message. Processing and retries retain the trace ID, so `rapiddispatch-worker` appears in the same trace. The Lambda handler uses the same context protocol.
+4. Follow matching JSON logs using the commands below. Request logs contain method, normalized route, status, duration, request ID, trace ID and span ID. `traceSampled: false` means the trace ID is logged but its spans were not selected for export. Socket subscribe/close logs include a connection ID; `rapiddispatch-realtime` has short subscription spans rather than one span lasting for an entire connection.
+
+```sh
+docker compose logs -f --no-log-prefix app worker realtime
+# Change log verbosity when restarting services:
+LOG_LEVEL=debug docker compose up -d
+# Reproducible local smoke check; creates and cancels a fictional booking:
+npm run test:observability
+# Run the actual bundled Lambda artifact as well as its source unit tests:
+npm run test:consumer
+```
+
+Pino writes JSON to stdout, which Docker captures and Vercel exposes in runtime logs. No separate log database is required. Sensitive fields are redacted, and the simulated SMS replaces the recipient name and phone. Error diagnostics retain the error type, code and stack frames, while omitting messages that can embed Prisma query arguments. Request bodies, credentials and SQL values are not added to custom spans or log records.
+
+`src/instrumentation.ts` initializes OpenTelemetry before Next.js serves requests. The standalone worker and socket service initialize it at startup and drain buffered spans on shutdown; Lambda flushes at the end of each invocation. `@vercel/otel` provides the bounded request flush on Vercel. Custom instrumentation avoids dependency monkey-patching and works with Turbopack and the Prisma driver adapter. The bounded export queue and exporter timeout keep collector failures separate from booking writes. With no endpoint configured, trace export is disabled and structured logging continues.
+
+For local `next dev`, keep `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318` from `.env.example` and run `docker compose up -d jaeger`. Docker sets its own internal collector address. Sampling is 100% locally; `OTEL_TRACES_SAMPLER=parentbased_traceidratio` and `OTEL_TRACES_SAMPLER_ARG=0.1` select 10% of new root traces while preserving upstream decisions.
+
+For **Vercel**, keep Jaeger or another OTLP collector on a separately hosted service reachable over HTTPS; localhost and the Docker hostname are not reachable from Vercel. Configure server-only `OTEL_EXPORTER_OTLP_ENDPOINT` (base URL) or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` (full `/v1/traces` URL), optional `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME=rapiddispatch-api`, the sampling variables and `LOG_LEVEL=info`. Header values must be percent-encoded, e.g. `Authorization=Bearer%20...`; never use a `NEXT_PUBLIC_` prefix. This setup exports OTLP/HTTP JSON. The SAM template accepts optional `TelemetryEndpoint` and secret `TelemetryHeaders` parameters for the Lambda, with 10% root sampling. Empty endpoint parameters leave trace export off. Hosted collection and Vercel flushing still need a deployed smoke check; see [Vercel's instrumentation documentation](https://vercel.com/docs/tracing/instrumentation).
+
+The smoke check verifies an actual trace across API/Prisma/SQS/worker, checks correlated logs and redaction, and confirms that the socket service exports traces. It runs in CI against the production Docker setup. Unit tests cover parent/child spans, error status, request isolation, queue retry context, malformed context and exporter failure.
 
 ## Tests and checks
 
@@ -62,7 +93,7 @@ npm run test:e2e
 
 Browser tests run against the seeded development database. They create fictional test trips, complete or cancel them, and leave their history available. Start the database, migrate and seed before running them. Playwright starts Next.js and the local socket service automatically if needed. Both desktop and mobile Chromium are covered. To use an existing Chrome installation, run `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`. Set `PLAYWRIGHT_BASE_URL` and `PLAYWRIGHT_SERVER_COMMAND` to target a different local port or production server.
 
-Verified locally: **135 backend unit tests**, **36 frontend unit tests**, **29 PostgreSQL integration tests**, **5 real SQS/LocalStack integration tests**, and **14 desktop/mobile browser tests** pass. The domain rules and the in-memory queue/consumer retain full line and branch coverage. The SQS adapter and Lambda handler also have focused unit tests for acknowledgement, failure and partial-batch retry behavior. A local smoke check verified failed SQS publication, later recovery through `after()`, and consumption through the bundled Lambda handler. The SAM template passed static `cfn-lint` validation; it has not been deployed to AWS.
+Verified locally: **144 backend unit tests**, **36 frontend unit tests**, **29 PostgreSQL integration tests**, **5 real SQS/LocalStack integration tests**, and **14 desktop/mobile browser tests** pass. The domain rules and the in-memory queue/consumer retain full line and branch coverage. The SQS adapter and Lambda handler also have focused unit tests for acknowledgement, failure and partial-batch retry behavior. A local smoke check verified failed SQS publication, later recovery through `after()`, and consumption through the bundled Lambda handler. The SAM template passed static `cfn-lint` validation; it has not been deployed to AWS.
 
 Run the real SQS checks after LocalStack is healthy:
 
@@ -191,6 +222,7 @@ The app has no dispatcher authentication because it was not required. This is an
 - `src/server/bookings`: booking services, locking repository and response mapping.
 - `src/server/ambulances`, `src/server/reports`: fleet queries and overview/daily reports.
 - `src/server/queue`: queue contract, implementations and consumer.
+- `src/server/observability`, `src/instrumentation.ts`: OpenTelemetry initialization, context propagation, JSON logs and redaction.
 - `src/server/realtime`, `src/lib/realtime.ts`: PostgreSQL fanout, socket health and browser reconnect transport.
 - `src/app/api`: thin HTTP handlers with consistent errors.
 - `src/components/dispatch`: booking form, board, details, fleet and data fetching.
@@ -268,4 +300,5 @@ All mutation/query handlers use the central `route()` wrapper: input errors map 
 7. Codex replaced the custom database queue with SQS/LocalStack, preserving publication safety through a transactional outbox.
 8. Codex added Prisma, frontend unit tests, centralized error coverage, Fumadocs/OpenAPI, daily reporting and ETA tests.
 9. Codex added native WebSockets, transactional PostgreSQL fanout, reconnect handling and socket tests.
-10. The candidate must review the code and describe their own corrections and decisions honestly before submission.
+10. Codex added OpenTelemetry/Jaeger tracing, correlated Pino logs and observability smoke checks.
+11. The candidate must review the code and describe their own corrections and decisions honestly before submission.

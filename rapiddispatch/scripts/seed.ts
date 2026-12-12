@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { logger } from "../src/server/observability/logger";
 import { getDb } from "../src/server/db";
 import {
   createBooking,
@@ -115,7 +116,7 @@ async function seed(): Promise<void> {
         }
       }
     }
-    console.info(
+    logger.info(
       "Seed complete: 12 ambulances. Demo bookings are fictional and added only to an empty database.",
     );
   } finally {
@@ -123,6 +124,6 @@ async function seed(): Promise<void> {
   }
 }
 seed().catch((error: unknown) => {
-  console.error(error);
+  logger.fatal({ err: error }, "seed.failed");
   process.exitCode = 1;
 });

@@ -1,3 +1,4 @@
+import { logger } from "../observability/logger";
 import type { NotificationEvent, NotificationQueue } from "./queue";
 
 export function smsText(event: NotificationEvent): string {
@@ -8,7 +9,8 @@ export function smsText(event: NotificationEvent): string {
 }
 export async function consumeNotifications(
   queue: NotificationQueue,
-  log = console.info,
+  log: (text: string) => void = (text) =>
+    logger.info(JSON.parse(text), "notification.simulated"),
 ): Promise<number> {
   return queue.consume(async (event) => {
     notifyPatient(event, log);
@@ -17,13 +19,15 @@ export async function consumeNotifications(
 
 export function notifyPatient(
   event: NotificationEvent,
-  log = console.info,
+  log: (text: string) => void = (text) =>
+    logger.info(JSON.parse(text), "notification.simulated"),
 ): void {
   log(
     JSON.stringify({
       eventId: event.id,
-      to: event.phone,
-      message: smsText(event),
+      bookingId: event.bookingId,
+      to: "[REDACTED]",
+      message: smsText({ ...event, patientName: "[REDACTED]" }),
     }),
   );
 }
