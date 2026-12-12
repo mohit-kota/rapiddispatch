@@ -279,4 +279,17 @@ test("API reference renders and bonus endpoints follow the published contract", 
   expect((await failure.json()).requestId).toBe(
     failure.headers()["x-request-id"],
   );
+  // The example URL switches from its SSR placeholder once the client is hydrated.
+  await expect(
+    page.locator("code").filter({ hasText: "curl -X GET" }).first(),
+  ).toContainText(`${new URL(page.url()).origin}/api/bookings`);
+  await page.getByRole("button", { name: "Try in Playground" }).first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  const playgroundResponse = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/bookings" &&
+      response.request().method() === "GET",
+  );
+  await page.locator('button[type="submit"]').click();
+  expect((await playgroundResponse).status()).toBe(200);
 });
