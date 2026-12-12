@@ -1,25 +1,170 @@
-# RapidDispatch — RED.Health assignment
+# RapidDispatch
 
-A full-stack ambulance booking and dispatch app, built with Next.js, Turbopack, shadcn/ui, strict TypeScript, Prisma/PostgreSQL, and SQS (LocalStack locally).
+An ambulance booking and dispatch application for the RED.Health SDE 1 Full Stack assignment. A dispatcher can create a booking, assign an available ambulance and track the trip through to completion.
 
-The application lives in [`rapiddispatch/`](./rapiddispatch). See its [README](./rapiddispatch/README.md) for API documentation, design decisions, tests, AI usage, known gaps, and Vercel deployment steps.
+Built with strict TypeScript, Next.js, Prisma and PostgreSQL. All seeded patient information is fictional.
 
-Live demo: **[rapiddispatch-sigma.vercel.app](https://rapiddispatch-sigma.vercel.app)**. See [deployed services and verification](DEPLOYMENT.md). The app/API/sockets run on Vercel and PostgreSQL on Neon. Notifications and Jaeger stay local, as requested.
+[Live demo](https://rapiddispatch-sigma.vercel.app) · [API reference](https://rapiddispatch-sigma.vercel.app/docs) · [OpenAPI specification](https://rapiddispatch-sigma.vercel.app/api/openapi) · [CI checks](https://github.com/mohit-kota/rapiddispatch/actions)
 
-Start the complete app, database, migrations, seed, socket service, notification worker, and Jaeger from this repository root:
+## Run locally
+
+You need Git and Docker with Docker Compose. Run these commands from the repository root:
 
 ```sh
+git clone https://github.com/mohit-kota/rapiddispatch.git
+cd rapiddispatch
 docker compose -f rapiddispatch/compose.yaml up --build
 ```
 
-Open **http://localhost:3000**. All seeded patient data is fictional.
+This starts the app, PostgreSQL, LocalStack SQS, the notification worker, the WebSocket service and Jaeger. It also applies migrations and seeds 12 ambulances across Hyderabad, plus six bookings at different stages. Docker setup does not require a local Node installation or an `.env` file.
 
-For a new Vercel import, select **`rapiddispatch` as the Root Directory**. The [service inventory](DEPLOYMENT.md) describes the current free-tier hybrid setup; the application README also documents the optional AWS queue/consumer deployment.
+| Open                | URL                              |
+| ------------------- | -------------------------------- |
+| Dispatcher          | http://localhost:3000            |
+| API documentation   | http://localhost:3000/docs       |
+| Health check        | http://localhost:3000/api/health |
+| Jaeger trace viewer | http://localhost:16686           |
 
-API reference: **http://localhost:3000/docs**. OpenAPI JSON: **http://localhost:3000/api/openapi**.
+To see simulated notifications or stop the local services:
 
-Local tracing UI: **http://localhost:16686**. Request logs and response headers include trace IDs for debugging.
+```sh
+docker compose -f rapiddispatch/compose.yaml logs -f worker
+docker compose -f rapiddispatch/compose.yaml down
+```
 
-## Commit conventions
+The database volume is preserved when services stop. Seeding is idempotent and does not reset existing trips.
 
-Use Conventional Commits with a meaningful scope, for example `feat(ui): add booking details sheet` or `fix(api): handle conflicting assignments`. Keep implementation, deployment configuration, tests and documentation in focused commits when they are separate changes. Preserve the individual commits when publishing this repository.
+## What the app does
+
+- Creates bookings with client-side and server-side validation.
+- Lists active bookings with priority ordering, status/priority filters and pagination.
+- Opens trip details, history and the next permitted action in a side sheet.
+- Assigns the nearest eligible free ambulance and prevents double assignment.
+- Updates connected dispatcher boards through WebSockets without a page reload.
+- Publishes assignment/completion events to a queue for a separate notification consumer.
+- Provides trip history, fleet availability, a daily summary and an estimated pickup ETA.
+
+## Technology
+
+| Area              | Implementation                                                                             |
+| ----------------- | ------------------------------------------------------------------------------------------ |
+| Frontend          | Next.js App Router, React, Turbopack, shadcn/ui and Tailwind CSS                           |
+| Form validation   | React Hook Form with a shared Zod schema                                                   |
+| Server state      | TanStack Query for loading, errors, caching and mutations                                  |
+| Backend           | Next.js Node.js route handlers with separate service/repository modules                    |
+| Persistence       | PostgreSQL through Prisma ORM; versioned SQL migrations                                    |
+| Notifications     | Queue interface, SQS adapter, LocalStack and a separate worker                             |
+| Real-time updates | Native WebSockets with PostgreSQL `LISTEN`/`NOTIFY`                                        |
+| Debugging         | Pino structured logs, OpenTelemetry and Jaeger                                             |
+| Tests             | Vitest, React Testing Library, real PostgreSQL/LocalStack integration tests and Playwright |
+
+## Core rules and design choices
+
+### Booking lifecycle
+
+```text
+requested -> assigned -> en_route -> at_pickup -> to_hospital -> completed
+```
+
+Cancellation is allowed from `requested`, `assigned`, `en_route` or `at_pickup`. Other invalid transitions return **409**. Completion or cancellation releases the ambulance in the same database transaction and preserves the trip history.
+
+### Ambulance assignment
+
+Distance uses the Haversine formula between the ambulance and pickup coordinates. This meets the assignment's straight-line distance requirement; it does not calculate a road route or account for traffic.
+
+Critical bookings choose the nearest available **ALS** ambulance. If none is free, the nearest available BLS ambulance is used. Urgent and normal bookings use the nearest available ambulance of either type. Equal distances use a stable ID tie break.
+
+Assignment uses database row locks and a partial unique index so two dispatchers cannot reserve the same ambulance for separate active bookings.
+
+### Notifications and real-time updates
+
+```text
+Booking transaction -> PostgreSQL outbox -> SQS -> separate consumer -> SMS log
+```
+
+The booking and its event commit together. The outbox holds events awaiting publication; SQS is the message queue. The worker acknowledges a message only after handling it successfully. Failed deliveries can retry and eventually reach a dead-letter queue. Delivery is at least once, so a future real SMS provider would need event-ID deduplication.
+
+PostgreSQL notifies connected socket instances after a booking/fleet transaction commits. The browser invalidates its TanStack Query cache and reloads current data. Reconnecting clients also refresh their snapshots to recover missed changes.
+
+## Deployment status
+
+| Component                                    | Current location                                    |
+| -------------------------------------------- | --------------------------------------------------- |
+| Frontend, REST API and WebSockets            | Vercel                                              |
+| PostgreSQL                                   | Neon                                                |
+| Notification relay/consumer and SQS emulator | Local Docker                                        |
+| Trace collector/viewer                       | Local Jaeger                                        |
+| AWS SQS-triggered Lambda                     | Implemented and tested locally; not deployed to AWS |
+
+The live demo uses `NOTIFICATION_MODE=worker`. Its local worker reads the hosted database's outbox and processes notifications through a dedicated LocalStack queue. **Docker and that worker must remain running for notification processing.** If the worker stops, unpublished events stay in PostgreSQL until it resumes.
+
+Cloud API traces are not exported to the local Jaeger collector. Cloud requests have request-ID logs; worker and fully local app traces are available in Jaeger.
+
+See [deployment and service inventory](DEPLOYMENT.md) for service access, the hosted-worker commands and Vercel configuration. The [application guide](rapiddispatch/README.md) contains the optional AWS SQS/Lambda setup.
+
+## Tests
+
+Running tests outside Docker requires **Node.js 22.19+ within the 22.x release line** and npm. Start the Docker setup above, then install the test tools:
+
+```sh
+cd rapiddispatch
+npm ci
+# First setup only:
+cp .env.example .env
+npm run check
+```
+
+`npm run check` runs ESLint, strict TypeScript and the backend/frontend unit tests.
+
+| Suite                        | Last verified result                       | Command from the application directory              |
+| ---------------------------- | ------------------------------------------ | --------------------------------------------------- |
+| Backend unit tests           | 144 passed                                 | `npm run test:backend`                              |
+| Frontend unit tests          | 54 passed                                  | `npm run test:frontend`                             |
+| PostgreSQL integration tests | 29 passed                                  | `npm run test:integration` with `TEST_DATABASE_URL` |
+| LocalStack integration tests | 5 passed                                   | `npm run test:sqs`                                  |
+| Desktop/mobile browser tests | 20 passed, including against the live demo | `npm run test:e2e`                                  |
+
+For database integration tests, create the dedicated test database once:
+
+```sh
+docker compose exec -T db createdb -U dispatch rapiddispatch_test
+TEST_DATABASE_URL=postgresql://dispatch:dispatch@localhost:54329/rapiddispatch_test npm run test:integration
+```
+
+The integration runner applies migrations and truncates only the dedicated test database. It rejects database names that do not end in `_test`.
+
+For browser tests and additional checks:
+
+```sh
+npx playwright install chromium
+npm run test:e2e
+npm run test:sqs
+npm run test:consumer       # Execute the bundled Lambda handler
+npm run test:observability  # Verify the local API-to-worker trace
+npm run test:coverage
+npm run format:check
+```
+
+Tests cover valid/invalid status moves, ALS preference and fallback, concurrent assignment, transaction rollback, form errors, query recovery, notification retries, socket synchronization and reconnect recovery. GitHub Actions also runs the production build and Docker smoke checks.
+
+## Repository layout
+
+```text
+rapiddispatch/
+  src/app/                  Pages and thin API route handlers
+  src/components/           Dispatcher UI, shadcn components and query provider
+  src/lib/                  Shared domain rules, validation, API client and contracts
+  src/server/               Services, repositories, queue, sockets and observability
+  prisma/                   ORM schema
+  db/migrations/            Versioned SQL migrations
+  scripts/                  Migrations, seed, worker and smoke checks
+  tests/                    Unit, integration and browser tests
+  infra/                    Optional AWS SAM queue/Lambda deployment
+  compose.yaml              Complete local environment
+  compose.hosted-worker.yaml Local worker for the hosted demo
+DEPLOYMENT.md               Current service inventory and deployment instructions
+```
+
+## Known limitations
+
+The app uses seeded ambulance positions and an ETA based on an assumed 25 km/h. It has no dispatcher authentication, authorization or rate limiting, and sends simulated notifications only. LocalStack queues and Jaeger traces are ephemeral. Real use would require access controls, real SMS delivery with deduplication, hosted notification infrastructure and operational monitoring.

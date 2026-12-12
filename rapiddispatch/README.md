@@ -1,4 +1,6 @@
-# RapidDispatch
+# RapidDispatch application guide
+
+Start with the [main README](../README.md) for the overview, one-command setup, stack and test results. This guide covers local development and the implementation details. See [deployment and service inventory](../DEPLOYMENT.md) for the current hosted setup.
 
 Ambulance booking and dispatch for one city, built for the RED.Health SDE 1 take-home assignment. Next.js App Router supplies both the React dispatcher UI and the Node.js REST API. TypeScript is strict throughout. Prisma ORM handles application persistence. All seeded patient information is fictional.
 
@@ -38,7 +40,7 @@ Run `npm run realtime` in a second terminal for socket updates with `next dev`. 
 
 ## Dispatcher interface
 
-The selected **Priority Desk** design is implemented in the existing app. The queue uses the available page width, with no trip selected on initial load. Selecting a booking opens a dismissible right-side sheet on desktop and mobile. The sheet shows the actual contact, route, history and next valid action; close it with Escape, the close button or the backdrop. Status and priority filters, six-row pagination, fleet availability and trip history use the existing API and socket updates.
+The dispatcher board uses the available page width, with no trip selected on initial load. Selecting a booking opens a dismissible right-side sheet on desktop and mobile. The sheet shows the actual contact, route, history and next valid action; close it with Escape, the close button or the backdrop. Status and priority filters, six-row pagination, fleet availability and trip history use the existing API and socket updates.
 
 Dispatch components live in `src/components/dispatch`: `workspace-shell` owns navigation, `booking-board` owns filters and pagination, `booking-row` renders a selectable booking, `booking-details` renders the shared trip sheet, and `booking-action` uses the domain status rules. Badge presentation is shared in `booking-presentation`; responsive layout rules live in `dispatch.css`. Backend input validation also provides readable form errors.
 
@@ -171,7 +173,9 @@ A booking change and its event record commit in one PostgreSQL transaction. The 
 
 The Docker worker relays pending events, long-polls SQS, validates messages, logs the simulated SMS, and deletes each message only after successful handling. Failed messages become visible again after the visibility timeout. Valid messages in a batch are acknowledged even when another message fails. After five failed receives, SQS moves a message to the configured dead-letter queue.
 
-For Vercel, `after()` runs only the outbox relay after assignment/completion responses. **The separate deployed consumer is an SQS-triggered Lambda**. Its partial-batch response reports only failed message IDs so successful messages can be acknowledged. The SAM template configures the source queue, DLQ, consumer and IAM permissions; it is supplied for deployment rather than automatically creating cloud resources.
+The current Vercel demo uses `NOTIFICATION_MODE=worker`: a local worker reads the hosted outbox and processes events through a separate LocalStack queue. Docker and the hosted worker must remain running for processing.
+
+For the optional AWS deployment, set `NOTIFICATION_MODE=after` so Vercel relays events to real SQS after assignment/completion responses. The supplied SQS-triggered Lambda is the separate consumer. Its partial-batch response reports only failed message IDs. The SAM template configures the source queue, DLQ, consumer and IAM permissions; these AWS resources have not been deployed.
 
 Delivery is **at least once**. A relay crash after SQS accepts a send but before the database commit can publish the same event again, and SQS itself can redeliver. Every message includes the stable event ID. Logging duplicates is acceptable for the assignment; a real SMS integration must deduplicate by event ID.
 
@@ -195,9 +199,11 @@ sam deploy --template-file infra/template.yaml --guided --region ap-south-1
 
 The guided deployment requests permission to create IAM resources and uploads the local Lambda artifact. It creates the source queue, its DLQ, the SQS-triggered Lambda, and a publisher managed policy. It does not create an IAM user or access keys. The outputs include `QueueUrl`, `PublisherPolicyArn`, `DeadLetterQueueUrl` and `ConsumerFunctionName`.
 
-Grant the identity used by Vercel the output publisher policy (`sqs:SendMessage` on this queue only). The Lambda uses its own execution role with queue polling/deletion and CloudWatch logging permissions. The queue's 90-second visibility timeout is six times the Lambda's 15-second timeout, following [AWS guidance](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-configure.html). Inspect the Lambda's CloudWatch logs for simulated SMS messages. Cloud deployment has not been performed by this repository setup.
+Grant the identity used by Vercel the output publisher policy (`sqs:SendMessage` on this queue only). The Lambda uses its own execution role with queue polling/deletion and CloudWatch logging permissions. The queue's 90-second visibility timeout is six times the Lambda's 15-second timeout, following [AWS guidance](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-configure.html). Inspect the Lambda's CloudWatch logs for simulated SMS messages. The AWS queue and Lambda have not been cloud-deployed; the frontend, API, sockets and PostgreSQL are already hosted.
 
-### Vercel application
+### Vercel application with AWS notifications
+
+These steps describe a new deployment with hosted AWS notifications. They are not the current hybrid demo configuration.
 
 1. Push this repository to GitHub without squashing its implementation commits. Import it in Vercel with **Root Directory = `rapiddispatch`**, **Framework Preset = Next.js**, **Node.js = 22.x**, and **Build Command = `npm run build`**. Keep **Fluid compute enabled**, which is required for WebSockets. If this app is the repository root, use `.` instead.
 2. Connect a hosted PostgreSQL database. Use a provider's **pooled, TLS-enabled** runtime URL. Set the server-only `DATABASE_URL`; do not use a `NEXT_PUBLIC_` prefix. See [Vercel's Postgres documentation](https://vercel.com/docs/postgres).
@@ -247,7 +253,7 @@ There are no migration resets during this upgrade. Migration 003 adds a nullable
 
 Open **`/docs`** for the Fumadocs API reference with request/response schemas and an interactive playground. The machine-readable **OpenAPI 3.2** contract is at `/api/openapi`. Request schemas come from the same Zod definitions used for validation; contract tests check required fields, and integration tests validate actual responses against response schemas. The playground targets this deployment and can create/change demo records.
 
-Bonus examples:
+Daily reporting example:
 
 ```sh
 curl 'http://localhost:3000/api/reports/daily?date=2026-12-12'
@@ -277,18 +283,11 @@ The server sends `{ "type": "ready" }` only after `LISTEN` is established. The b
 
 On Vercel, `/api/realtime` uses the stable `upgradeWebSocket` API from `@vercel/functions` with a 300-second function duration. Vercel closes sockets when their function lifetime expires; the reconnect flow handles that. See [Vercel WebSocket documentation](https://vercel.com/docs/functions/websockets). Plain `next dev` and the standalone Docker app use `npm run realtime` on port 3001 instead; that service restricts upgrades to `REALTIME_ALLOWED_ORIGINS` (default local port-3000 origins). The Vercel route permits only its own origin. Both accept only read-only subscriptions and cap inbound payloads at 1 KiB and outbound buffering at 64 KiB. Origin checks are not dispatcher authentication.
 
-Real PostgreSQL/socket integration tests verify fanout across two independent hubs, commit/rollback behavior, read-only enforcement and listener failure. Browser tests verify two dispatchers synchronize within three seconds and recover missed changes after disconnect. Cloud function recycling and hosted connection limits still need a deployed smoke check.
+Real PostgreSQL/socket integration tests verify fanout across two independent hubs, commit/rollback behavior, read-only enforcement and listener failure. Browser tests verify two dispatchers synchronize within three seconds and recover missed changes after disconnect. A deployed socket lifecycle check observed recycling after 315 seconds and successfully re-established the connection and PostgreSQL listener. Hosted connection limits have not been load-tested.
 
 ### Global errors
 
 All mutation/query handlers use the central `route()` wrapper: input errors map to 400, domain/concurrency errors to 409, missing records to 404, and known dependency failures to 503. Unexpected errors return a generic 500; details remain in server logs with an `X-Request-ID` correlation value. The frontend shares one HTTP error normalizer, retains field errors, handles network/non-JSON failures, and uses route/global Next.js error boundaries with retry controls. Worker failures are logged and retried without acknowledging failed messages.
-
-### Bonus status
-
-- SQS-triggered Lambda consumer and SAM infrastructure: implemented, bundled and statically validated; not cloud-deployed.
-- Daily bookings-per-status and average pickup endpoint: implemented and tested with IST day boundaries.
-- Simple assignment ETA: implemented, persisted and labelled as an estimate.
-- Vercel frontend/API/WebSocket deployment: live and tested; see the [service inventory](../DEPLOYMENT.md). Notifications and Jaeger remain local by request. A recording remains for submission preparation.
 
 ## Known gaps and next improvements
 
@@ -298,17 +297,3 @@ All mutation/query handlers use the central `route()` wrapper: input errors map 
 - Overview metrics are all-time; the separate daily endpoint uses IST creation-day cohorts. The SQS/Lambda template is included but has not been deployed to AWS. No screen recording is included.
 - Pagination uses offsets; a larger operation may need cursors and narrower subscription topics to reduce full-board revalidation.
 - Keep the hosted database near the Vercel execution region and monitor connection limits before scaling.
-
-## AI usage note (review before submitting)
-
-1. OpenAI Codex generated the initial application, database schema and UI implementation.
-2. Codex translated the assignment requirements into status, assignment and validation rules.
-3. Codex generated unit, PostgreSQL integration and browser tests.
-4. Codex used the shadcn CLI to install the UI primitives.
-5. Automated checks caught type mismatches and a React polling-hook issue; the implementation was corrected.
-6. Database concurrency tests checked the locking strategy instead of relying on mocked assignment behavior.
-7. Codex replaced the custom database queue with SQS/LocalStack, preserving publication safety through a transactional outbox.
-8. Codex added Prisma, frontend unit tests, centralized error coverage, Fumadocs/OpenAPI, daily reporting and ETA tests.
-9. Codex added native WebSockets, transactional PostgreSQL fanout, reconnect handling and socket tests.
-10. Codex added OpenTelemetry/Jaeger tracing, correlated Pino logs and observability smoke checks.
-11. The candidate must review the code and describe their own corrections and decisions honestly before submission.
