@@ -98,7 +98,7 @@ docker compose exec -T db createdb -U dispatch rapiddispatch_test
 TEST_DATABASE_URL=postgresql://dispatch:dispatch@localhost:54329/rapiddispatch_test npm run test:integration
 ```
 
-Run `createdb` only once. The integration suite applies pending SQL migrations before running. If upgrading an older checkout whose test schema was created without migration history, recreate only `rapiddispatch_test` first; leave the main database intact.
+Run `createdb` only once. The integration suite runs `prisma migrate deploy` before testing. Its migration tests create and remove isolated temporary databases on the same test server, so the test role needs `CREATEDB`. For a database created with the former runner, follow the one-time baseline below; do not reset the main database.
 
 ```sh
 npx playwright install chromium
@@ -107,7 +107,7 @@ npm run test:e2e
 
 Browser tests run against the seeded development database. They create fictional test trips, complete or cancel them, and leave their history available. Start the database, migrate and seed before running them. Playwright starts Next.js and the local socket service automatically if needed. Both desktop and mobile Chromium are covered. To use an existing Chrome installation, run `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`. Set `PLAYWRIGHT_BASE_URL` and `PLAYWRIGHT_SERVER_COMMAND` to target a different local port or production server.
 
-Verified locally: **144 backend unit tests**, **54 frontend unit tests**, **29 PostgreSQL integration tests**, **5 real SQS/LocalStack integration tests**, and **20 desktop/mobile browser tests** pass. The domain rules and the in-memory queue/consumer retain full line and branch coverage. The SQS adapter and Lambda handler also have focused unit tests for acknowledgement, failure and partial-batch retry behavior. A local smoke check verified failed SQS publication, later recovery through `after()`, and consumption through the bundled Lambda handler. The SAM template passed static `cfn-lint` validation; it has not been deployed to AWS.
+Verified locally: **144 backend unit tests**, **54 frontend unit tests**, **31 PostgreSQL integration tests**, **5 real SQS/LocalStack integration tests**, and **20 desktop/mobile browser tests** pass. The domain rules and the in-memory queue/consumer retain full line and branch coverage. The SQS adapter and Lambda handler also have focused unit tests for acknowledgement, failure and partial-batch retry behavior. A local smoke check verified failed SQS publication, later recovery through `after()`, and consumption through the bundled Lambda handler. The SAM template passed static `cfn-lint` validation; it has not been deployed to AWS.
 
 Run the real SQS checks after LocalStack is healthy:
 
@@ -233,6 +233,40 @@ The current hybrid demo has no cloud publication cron because its local worker h
 
 The app has no dispatcher authentication because it was not required. This is an assignment demo with fictional data, not a production emergency system. Keep a shared review deployment protected if needed.
 
+## Database migrations
+
+Run commands from this application directory:
+
+```sh
+npm run db:migrate                       # prisma migrate deploy: apply committed migrations
+npm run db:migrate:status                # prisma migrate status
+npm run db:migrate:dev -- --name change  # prisma migrate dev: create/apply a development migration
+npm run db:generate                      # regenerate the client after schema changes
+```
+
+Docker setup, CI and integration tests use `prisma migrate deploy`. Use `migrate dev` only against a development database; it uses a shadow database. Review generated SQL before committing, especially the assignment constraint and socket triggers. Deployment applies migration files without generating new ones or resetting the database.
+
+### Existing databases from the former migration runner
+
+Fresh databases need only `npm run db:migrate`. An existing database with the old `schema_migrations` ledger needs a one-time [Prisma baseline](https://www.prisma.io/docs/orm/v7/prisma-migrate/workflows/baselining). Set `DATABASE_URL` for the intended database and inspect its legacy ledger first:
+
+```sql
+SELECT name FROM schema_migrations ORDER BY name;
+```
+
+For a database with all four legacy files applied, record those same migrations in Prisma without re-executing their SQL:
+
+```sh
+npx prisma migrate resolve --applied 001_initial
+npx prisma migrate resolve --applied 002_notification_outbox
+npx prisma migrate resolve --applied 003_assignment_eta
+npx prisma migrate resolve --applied 004_realtime
+npm run db:migrate
+npm run db:migrate:status
+```
+
+Each directory name matches the legacy filename without `.sql`. Mark only migrations confirmed in the legacy ledger; if an older database has fewer entries, mark those entries and let `db:migrate` apply the remaining files. Never baseline an empty database. Migration `005_prisma_migration_history` removes only the obsolete ledger after Prisma has recorded the history; bookings, history, fleet and outbox rows are preserved. Repeat the baseline separately for any existing local, test or hosted database. No reset is required.
+
 ## Code map
 
 - `src/lib/domain`: shared types, request schemas, status rules and distance/ranking functions.
@@ -244,12 +278,13 @@ The app has no dispatcher authentication because it was not required. This is an
 - `src/server/realtime`, `src/lib/realtime.ts`: PostgreSQL fanout, socket health and browser reconnect transport.
 - `src/app/api`: thin HTTP handlers with consistent errors.
 - `src/components/dispatch`: booking form, board, details, fleet and data fetching.
-- `db/migrations`, `scripts`: schema, idempotent setup, seed and relay/worker.
+- `prisma/migrations`: Prisma migration history, including PostgreSQL constraints, indexes and socket triggers.
+- `scripts`: idempotent seed, relay/worker and smoke checks.
 - `localstack`, `infra`: local SQS initialization and the AWS SAM deployment template.
 
-Prisma 7 handles CRUD, relations and transaction boundaries through the PostgreSQL driver adapter. Parameterized SQL is limited to row locks and the pickup-time aggregate that Prisma cannot express directly. `prisma/schema.prisma` maps the existing tables; the numbered SQL migrations remain the schema source of truth so existing databases and the partial unique index are preserved. Use `npm run db:migrate` to apply them; do not use `prisma db push` against this schema.
+Prisma 7 handles CRUD, relations and transaction boundaries through the PostgreSQL driver adapter. Parameterized SQL is limited to row locks and the pickup-time aggregate that Prisma cannot express directly. `prisma/schema.prisma` defines the ORM models; `prisma/migrations/<name>/migration.sql` contains the versioned database changes. Prisma Migrate tracks applied files in `_prisma_migrations`. PostgreSQL check constraints, partial indexes and WebSocket triggers remain in the migration SQL; preserve them when reviewing future generated migrations. Do not use `prisma db push` for this application.
 
-There are no migration resets during this upgrade. Migration 003 adds a nullable ETA and changes priority to a PostgreSQL enum ordered critical/urgent/normal, so pagination remains ordered in the database. Existing bookings and notification records are preserved. API logic stays outside Next.js handlers and is exercised against a dedicated PostgreSQL test database. Vercel serves the REST API and WebSocket endpoint from one Next.js app. Docker and plain `next dev` use the separate local WebSocket service.
+Migration `003_assignment_eta` adds a nullable ETA and changes priority to a PostgreSQL enum ordered critical/urgent/normal, so pagination remains ordered in the database. API logic stays outside Next.js handlers and is exercised against a dedicated PostgreSQL test database. Vercel serves the REST API and WebSocket endpoint from one Next.js app. Docker and plain `next dev` use the separate local WebSocket service.
 
 ## API documentation
 

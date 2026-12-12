@@ -35,6 +35,8 @@ docker compose -f rapiddispatch/compose.yaml down
 
 The database volume is preserved when services stop. Seeding is idempotent and does not reset existing trips.
 
+Databases created with the former migration runner need a [one-time Prisma baseline](rapiddispatch/README.md#existing-databases-from-the-former-migration-runner). Fresh databases use the committed Prisma migrations automatically.
+
 ### Local dashboards
 
 Start the queue dashboard and trace viewer from the repository root:
@@ -66,7 +68,7 @@ Both dashboards are local to this computer and require Docker to stay running. J
 | Form validation   | React Hook Form with a shared Zod schema                                                   |
 | Server state      | TanStack Query for loading, errors, caching and mutations                                  |
 | Backend           | Next.js Node.js route handlers with separate service/repository modules                    |
-| Persistence       | PostgreSQL through Prisma ORM; versioned SQL migrations                                    |
+| Persistence       | PostgreSQL through Prisma ORM and Prisma Migrate                                           |
 | Notifications     | Queue interface, SQS adapter, LocalStack and a separate worker                             |
 | Real-time updates | Native WebSockets with PostgreSQL `LISTEN`/`NOTIFY`                                        |
 | Debugging         | Pino structured logs, OpenTelemetry and Jaeger                                             |
@@ -134,7 +136,7 @@ npm run check
 | ---------------------------- | ------------------------------------------ | --------------------------------------------------- |
 | Backend unit tests           | 144 passed                                 | `npm run test:backend`                              |
 | Frontend unit tests          | 54 passed                                  | `npm run test:frontend`                             |
-| PostgreSQL integration tests | 29 passed                                  | `npm run test:integration` with `TEST_DATABASE_URL` |
+| PostgreSQL integration tests | 31 passed                                  | `npm run test:integration` with `TEST_DATABASE_URL` |
 | LocalStack integration tests | 5 passed                                   | `npm run test:sqs`                                  |
 | Desktop/mobile browser tests | 20 passed, including against the live demo | `npm run test:e2e`                                  |
 
@@ -169,8 +171,7 @@ rapiddispatch/
   src/components/           Dispatcher UI, shadcn components and query provider
   src/lib/                  Shared domain rules, validation, API client and contracts
   src/server/               Services, repositories, queue, sockets and observability
-  prisma/                   ORM schema
-  db/migrations/            Versioned SQL migrations
+  prisma/                   ORM schema and versioned Prisma migrations
   scripts/                  Migrations, seed, worker and smoke checks
   tests/                    Unit, integration and browser tests
   infra/                    Optional AWS SAM queue/Lambda deployment

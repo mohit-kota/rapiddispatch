@@ -48,7 +48,9 @@ Running a worker keeps the hosted database active and uses its included free com
 
 ## Deployment configuration
 
-The Vercel project is linked to this GitHub repository, with `main` as the production branch and `rapiddispatch` as its root directory. Pushes deploy automatically. Node 22, Turbopack and Prisma generation use the existing build script. Migrations and idempotent demo seeding were run separately against Neon; they do not run on every deployment.
+The Vercel project is linked to this GitHub repository, with `main` as the production branch and `rapiddispatch` as its root directory. Pushes deploy automatically. Node 22, Turbopack and Prisma generation use the existing build script. Prisma migrations and idempotent demo seeding run separately against Neon; they do not run on every deployment. Use `npm run db:migrate` (`prisma migrate deploy`) against the intended hosted database. Databases created with the former runner need the [one-time baseline](rapiddispatch/README.md#existing-databases-from-the-former-migration-runner) before their first Prisma deployment; this preserves existing application data.
+
+The currently configured local databases and hosted Neon database have completed this baseline. All five Prisma migrations are recorded; fleet, bookings, trip history and outbox data were verified unchanged. Do not repeat the baseline on these databases.
 
 To deploy manually with the Vercel CLI from the repository root:
 
@@ -65,7 +67,7 @@ Secrets are stored in Vercel environment variables and private ignored local fil
 - Public production app, health, docs, OpenAPI and summary: HTTP 200.
 - All 20 desktop/mobile Playwright checks passed against the public production URL, including creation, full trip lifecycle, cancellation, API failures, form errors, two-dispatcher socket synchronization and reconnect recovery.
 - A separate live booking produced both assignment and completion events in the hosted outbox. The local hosted worker published and acknowledged both through LocalStack. Logs were redacted and both worker traces were retrievable from Jaeger.
-- Local checks passed: 144 backend unit tests, 54 frontend unit tests, 29 real PostgreSQL integration tests, 5 real LocalStack integration tests, Lambda bundle execution, backend domain/queue coverage, lint and strict TypeScript.
+- Local checks passed: 144 backend unit tests, 54 frontend unit tests, 31 real PostgreSQL integration tests, 5 real LocalStack integration tests, Lambda bundle execution, backend domain/queue coverage, lint and strict TypeScript.
 - The local observability smoke test verified the complete local API → Prisma → outbox/SQS → worker trace.
 - [GitHub Actions](https://github.com/mohit-kota/rapiddispatch/actions): the first public run passed all CI steps, including production build, browser tests, Docker and observability smoke checks. Later configuration/documentation commits run the same workflow.
 - Existing logical commits were retained individually and their unpublished messages normalized to Conventional Commits. Deployment configuration, upload exclusions, the local hosted worker and this inventory were committed separately.
