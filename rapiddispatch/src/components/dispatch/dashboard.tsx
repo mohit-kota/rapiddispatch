@@ -4,14 +4,14 @@ import { CircleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { statusLabels } from "@/lib/domain/status";
-import type { Booking, BookingStatus } from "@/lib/domain/types";
-import { api } from "@/lib/api";
+import type { BookingStatus } from "@/lib/domain/types";
 import { BookingBoard } from "./booking-board";
 import { BookingDetails } from "./booking-details";
 import { BookingForm } from "./booking-form";
 import { FleetPanel } from "./fleet-panel";
 import { WorkspaceShell, type DispatchView } from "./workspace-shell";
 import { useDispatchData } from "./use-dispatch-data";
+import { useBookingAction } from "./use-booking-mutations";
 import "./dispatch.css";
 
 export function Dashboard() {
@@ -21,8 +21,9 @@ export function Dashboard() {
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [pending, setPending] = useState<Set<string>>(new Set());
-  const [actionError, setActionError] = useState("");
+  const action = useBookingAction();
+  const pending = action.pendingIds;
+  const actionError = action.error?.message ?? "";
   const query = new URLSearchParams({
     status,
     page: String(page),
@@ -49,37 +50,23 @@ export function Dashboard() {
     setStatus(next === "history" ? "completed" : "active");
     setPriority("all");
     setPage(1);
-    setActionError("");
+    action.reset();
     resetSelection();
   }
   async function act(id: string, next?: BookingStatus): Promise<boolean> {
-    setPending((current) => new Set(current).add(id));
-    setActionError("");
     try {
-      await api<Booking>(`/bookings/${id}/${next ? "status" : "assign"}`, {
-        method: next ? "PATCH" : "POST",
-        ...(next && { body: JSON.stringify({ status: next }) }),
-      });
+      await action.mutateAsync({ id, next });
       toast.success(
         next
           ? `Booking ${statusLabels[next].toLowerCase()}.`
           : "Nearest ambulance assigned.",
       );
-      await data.refresh();
       return true;
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "Could not update booking.";
-      setActionError(message);
       toast.error(message);
-      await data.refresh();
       return false;
-    } finally {
-      setPending((current) => {
-        const updated = new Set(current);
-        updated.delete(id);
-        return updated;
-      });
     }
   }
   return (
@@ -96,7 +83,6 @@ export function Dashboard() {
             changeView("dispatch");
             setSelectedId(booking.id);
             setDetailsOpen(true);
-            void data.refresh();
           }}
         />
       }
@@ -114,7 +100,7 @@ export function Dashboard() {
             size="sm"
             variant="ghost"
             onClick={() => {
-              setActionError("");
+              action.reset();
               void data.refresh();
             }}
           >
@@ -123,7 +109,7 @@ export function Dashboard() {
         </div>
       )}
       {view === "fleet" ? (
-        <FleetPanel ambulances={data.ambulances} />
+        <FleetPanel ambulances={data.ambulances} error={!!data.fleetError} />
       ) : (
         <div className="dispatch-rails">
           <div className="dispatch-queue">
@@ -151,6 +137,8 @@ export function Dashboard() {
             <BookingBoard
               view={view}
               bookings={data.bookings}
+              loading={data.isPending}
+              refreshing={data.isFetching}
               status={status}
               priority={priority}
               page={page}

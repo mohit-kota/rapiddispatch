@@ -1,9 +1,17 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import {
+  render as renderComponent,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BookingForm } from "@/components/dispatch/booking-form";
 import { api, ApiError } from "@/lib/api";
 import { booking } from "./fixtures";
+import { createQueryContext } from "./query-context";
+function render(ui: React.ReactNode) {
+  return renderComponent(ui, { wrapper: createQueryContext().wrapper });
+}
 vi.mock("@/lib/api", async (original) => ({
   ...(await original<typeof import("@/lib/api")>()),
   api: vi.fn(),
@@ -31,9 +39,11 @@ describe("booking creation form", () => {
     render(<BookingForm onCreated={vi.fn()} />);
     const user = await openForm();
     await user.click(screen.getByRole("button", { name: "Create booking" }));
-    expect(screen.getByLabelText("Patient name")).toHaveAttribute(
-      "aria-invalid",
-      "true",
+    await waitFor(() =>
+      expect(screen.getByLabelText("Patient name")).toHaveAttribute(
+        "aria-invalid",
+        "true",
+      ),
     );
     expect(screen.getByLabelText(/latitude/i)).toHaveAttribute(
       "aria-invalid",
@@ -78,4 +88,99 @@ describe("booking creation form", () => {
     expect(screen.getByLabelText("Patient name")).toHaveValue("Frontend Demo");
     expect(created).not.toHaveBeenCalled();
   });
+});
+
+it("focuses the first invalid field and clears its error after correction", async () => {
+  render(<BookingForm onCreated={vi.fn()} />);
+  const user = await openForm();
+  await user.click(screen.getByRole("button", { name: "Create booking" }));
+  await waitFor(() =>
+    expect(screen.getByLabelText("Patient name")).toHaveFocus(),
+  );
+  await user.type(screen.getByLabelText("Patient name"), "Corrected Demo");
+  await waitFor(() =>
+    expect(screen.getByLabelText("Patient name")).toHaveAttribute(
+      "aria-invalid",
+      "false",
+    ),
+  );
+});
+
+it("rejects a cleared coordinate instead of treating it as zero", async () => {
+  render(<BookingForm onCreated={vi.fn()} />);
+  const user = await openForm();
+  await fillForm(user);
+  await user.clear(screen.getByLabelText(/latitude/i));
+  await user.click(screen.getByRole("button", { name: "Create booking" }));
+  expect(await screen.findByText("Enter a pickup latitude.")).toBeVisible();
+  expect(api).not.toHaveBeenCalled();
+});
+
+it("disables edits and repeat submissions while the create request is pending", async () => {
+  let resolve!: (value: typeof booking) => void;
+  vi.mocked(api).mockReturnValue(
+    new Promise((yes) => {
+      resolve = yes;
+    }),
+  );
+  const created = vi.fn();
+  render(<BookingForm onCreated={created} />);
+  const user = await openForm();
+  await fillForm(user);
+  const submit = screen.getByRole("button", { name: "Create booking" });
+  await user.click(submit);
+  await waitFor(() => expect(submit).toBeDisabled());
+  expect(screen.getByLabelText("Patient name")).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  await user.click(submit);
+  expect(api).toHaveBeenCalledTimes(1);
+  resolve(booking);
+  await waitFor(() => expect(created).toHaveBeenCalledOnce());
+});
+
+it("sets preset coordinates and removes the preset label when coordinates are edited", async () => {
+  vi.mocked(api).mockResolvedValue(booking);
+  render(<BookingForm onCreated={vi.fn()} />);
+  const user = await openForm();
+  await fillForm(user);
+  await user.click(screen.getByLabelText("Area", { exact: true }));
+  await user.click(screen.getByRole("option", { name: "Jubilee Hills" }));
+  expect(screen.getByLabelText(/latitude/i)).toHaveValue(17.4326);
+  await user.clear(screen.getByLabelText(/longitude/i));
+  await user.type(screen.getByLabelText(/longitude/i), "78.5");
+  expect(screen.getByLabelText("Area or landmark (optional)")).toHaveValue("");
+  await user.click(screen.getByRole("button", { name: "Create booking" }));
+  await waitFor(() => expect(api).toHaveBeenCalledOnce());
+  expect(
+    JSON.parse(vi.mocked(api).mock.calls[0][1]?.body as string),
+  ).toMatchObject({
+    pickup: { latitude: 17.4326, longitude: 78.5 },
+    pickupLabel: "",
+  });
+});
+
+it("maps nested server errors and resets values and errors on reopening", async () => {
+  vi.mocked(api).mockRejectedValue(
+    new ApiError("Check the pickup.", [
+      {
+        field: "pickup.latitude",
+        message: "Pickup is outside the service area",
+      },
+    ]),
+  );
+  render(<BookingForm onCreated={vi.fn()} />);
+  const user = await openForm();
+  await fillForm(user);
+  await user.click(screen.getByRole("button", { name: "Create booking" }));
+  expect(
+    await screen.findByText("Pickup is outside the service area"),
+  ).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await user.click(screen.getByRole("button", { name: "New booking" }));
+  expect(screen.getByLabelText("Patient name")).toHaveValue("");
+  expect(screen.getByLabelText(/latitude/i)).toHaveValue(null);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(
+    screen.queryByText("Pickup is outside the service area"),
+  ).not.toBeInTheDocument();
 });

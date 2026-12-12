@@ -1,8 +1,31 @@
 import { Ambulance as AmbulanceIcon } from "lucide-react";
 import type { Ambulance } from "@/lib/domain/types";
 import { cn } from "@/lib/utils";
+import { Skeleton } from "@/components/ui/skeleton";
 
-export function FleetPanel({ ambulances }: { ambulances: Ambulance[] }) {
+export function FleetPanel({
+  ambulances,
+  error = false,
+}: {
+  ambulances?: Ambulance[];
+  error?: boolean;
+}) {
+  if (!ambulances)
+    return error ? (
+      <p className="p-6 text-sm text-stone-600">
+        Fleet could not be loaded. Use Retry above to try again.
+      </p>
+    ) : (
+      <div
+        role="status"
+        aria-label="Loading fleet"
+        className="grid gap-4 p-6 md:grid-cols-2 xl:grid-cols-3"
+      >
+        {Array.from({ length: 6 }, (_, index) => (
+          <Skeleton key={index} className="h-36" />
+        ))}
+      </div>
+    );
   const available = ambulances.filter((item) => item.status === "available");
   const als = available.filter((item) => item.type === "ALS").length;
   return (

@@ -400,3 +400,92 @@ test("API reference renders and bonus endpoints follow the published contract", 
   await page.locator('button[type="submit"]').click();
   expect((await playgroundResponse).status()).toBe(200);
 });
+
+test("query errors can be retried and failed refreshes retain the visible queue", async ({
+  page,
+}) => {
+  let failReads = true;
+  const alert = page
+    .getByRole("alert")
+    .filter({ hasText: "Temporary dispatch read failure" });
+  await page.route("**/api/bookings?*", async (route) => {
+    if (failReads) {
+      await route.fulfill({
+        status: 503,
+        json: { error: "Temporary dispatch read failure" },
+      });
+    } else {
+      await route.continue();
+    }
+  });
+  await page.goto("/");
+  await expect(alert).toContainText("Temporary dispatch read failure");
+  await expect(
+    page.getByRole("status", { name: "Loading bookings" }),
+  ).toHaveCount(0);
+  failReads = false;
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(page.getByTestId("booking-row").first()).toBeVisible();
+  await expect(alert).toHaveCount(0);
+  failReads = true;
+  await page
+    .getByRole("button", { name: "Refresh bookings", exact: true })
+    .click();
+  await expect(alert).toContainText("Temporary dispatch read failure");
+  await expect(page.getByTestId("booking-row").first()).toBeVisible();
+  failReads = false;
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(alert).toHaveCount(0);
+});
+
+test("server validation errors retain form input without retrying creation", async ({
+  page,
+}) => {
+  let submissions = 0;
+  await page.route("**/api/bookings", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    submissions++;
+    await route.fulfill({
+      status: 400,
+      json: {
+        error: "Please check the phone number.",
+        details: [
+          { field: "phone", message: "Phone number rejected by server" },
+        ],
+      },
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "New booking", exact: true }).click();
+  await page
+    .getByLabel("Patient name", { exact: true })
+    .fill("Validation Demo");
+  await page.getByLabel("Phone number", { exact: true }).fill("+919000000999");
+  await page.getByLabel("Area", { exact: true }).click();
+  await page
+    .getByRole("option", { name: "Jubilee Hills", exact: true })
+    .click();
+  await page
+    .getByLabel("Destination hospital", { exact: true })
+    .fill("Demo Hospital");
+  await page
+    .getByRole("button", { name: "Create booking", exact: true })
+    .click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Please check the phone number.",
+  );
+  await expect(
+    page.getByText("Phone number rejected by server", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Patient name", { exact: true })).toHaveValue(
+    "Validation Demo",
+  );
+  await expect(
+    page.getByLabel("Phone number", { exact: true }),
+  ).toHaveAttribute("aria-invalid", "true");
+  await expect(
+    page.getByRole("button", { name: "Create booking", exact: true }),
+  ).toBeEnabled();
+  expect(submissions).toBe(1);
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+});

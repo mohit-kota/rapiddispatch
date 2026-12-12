@@ -32,7 +32,7 @@ npm run db:seed -- --demo
 npm run dev
 ```
 
-Development and production builds both use **Turbopack**. Components in `src/components/ui` are generated from **shadcn/ui**, with Radix primitives and Tailwind CSS. Native WebSockets invalidate SWR snapshots after committed booking/fleet changes. SWR also refreshes on focus and after actions; there is no periodic polling. There is no separate frontend API origin to configure.
+Development and production builds both use **Turbopack**. Components in `src/components/ui` are generated from **shadcn/ui**, with Radix primitives and Tailwind CSS. Native WebSockets invalidate TanStack Query caches after committed booking/fleet changes. TanStack Query also refreshes on focus and after actions; there is no periodic polling. There is no separate frontend API origin to configure.
 
 Run `npm run realtime` in a second terminal for socket updates with `next dev`. Keep the local `NEXT_PUBLIC_REALTIME_URL` from `.env.example`. Run `npm run worker` in a third terminal to consume local SQS messages and log the simulated SMS. With `NOTIFICATION_MODE=after` (the local/Vercel default), API requests relay pending events to SQS after responding. The worker also relays pending events as a retry path. Docker sets `NOTIFICATION_MODE=worker` so its separate worker handles both relay and consumption. There is no in-process notification delivery in the deployed API.
 
@@ -41,6 +41,10 @@ Run `npm run realtime` in a second terminal for socket updates with `next dev`. 
 The selected **Priority Desk** design is implemented in the existing app. The queue uses the available page width, with no trip selected on initial load. Selecting a booking opens a dismissible right-side sheet on desktop and mobile. The sheet shows the actual contact, route, history and next valid action; close it with Escape, the close button or the backdrop. Status and priority filters, six-row pagination, fleet availability and trip history use the existing API and socket updates.
 
 Dispatch components live in `src/components/dispatch`: `workspace-shell` owns navigation, `booking-board` owns filters and pagination, `booking-row` renders a selectable booking, `booking-details` renders the shared trip sheet, and `booking-action` uses the domain status rules. Badge presentation is shared in `booking-presentation`; responsive layout rules live in `dispatch.css`. Backend input validation also provides readable form errors.
+
+React Hook Form owns input registration, focus, field errors and submission state. Its `zodResolver` uses the same `createBookingSchema` as the backend, including numeric coordinate validation. Server field errors are mapped with `setError`; unsuccessful submissions retain input, reopening resets the form, and pending submissions disable edits and repeat clicks. Controlled shadcn selects use `Controller`.
+
+TanStack Query owns separate booking-list, fleet, summary and selected-trip queries, plus create/assign/status mutations. The root `QueryProvider` creates a client per mounted app. Read requests consume cancellation signals and retry once; writes are not automatically retried. Offline requests use the HTTP error normalizer rather than remaining paused. Socket reconnect/events and settled mutations invalidate all dispatch query variants. Successful mutations seed the selected-trip cache. Pending IDs are derived from the mutation cache, so simultaneous requests keep their own loading indicators. Query errors show Retry; initial failures end the skeleton state, while failed background refreshes retain visible cached data.
 
 See [design QA](design-qa.md) for the selected reference, desktop comparison, mobile/tablet captures and verified interactions. The redesign retains Prisma, queues, tracing and the prepared Vercel import configuration.
 
@@ -101,7 +105,7 @@ npm run test:e2e
 
 Browser tests run against the seeded development database. They create fictional test trips, complete or cancel them, and leave their history available. Start the database, migrate and seed before running them. Playwright starts Next.js and the local socket service automatically if needed. Both desktop and mobile Chromium are covered. To use an existing Chrome installation, run `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`. Set `PLAYWRIGHT_BASE_URL` and `PLAYWRIGHT_SERVER_COMMAND` to target a different local port or production server.
 
-Verified locally: **144 backend unit tests**, **41 frontend unit tests**, **29 PostgreSQL integration tests**, **5 real SQS/LocalStack integration tests**, and **16 desktop/mobile browser tests** pass. The domain rules and the in-memory queue/consumer retain full line and branch coverage. The SQS adapter and Lambda handler also have focused unit tests for acknowledgement, failure and partial-batch retry behavior. A local smoke check verified failed SQS publication, later recovery through `after()`, and consumption through the bundled Lambda handler. The SAM template passed static `cfn-lint` validation; it has not been deployed to AWS.
+Verified locally: **144 backend unit tests**, **54 frontend unit tests**, **29 PostgreSQL integration tests**, **5 real SQS/LocalStack integration tests**, and **20 desktop/mobile browser tests** pass. The domain rules and the in-memory queue/consumer retain full line and branch coverage. The SQS adapter and Lambda handler also have focused unit tests for acknowledgement, failure and partial-batch retry behavior. A local smoke check verified failed SQS publication, later recovery through `after()`, and consumption through the bundled Lambda handler. The SAM template passed static `cfn-lint` validation; it has not been deployed to AWS.
 
 Run the real SQS checks after LocalStack is healthy:
 

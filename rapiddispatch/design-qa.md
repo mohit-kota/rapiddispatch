@@ -2,6 +2,12 @@
 
 final result: passed
 
+**Form and request-state migration**
+
+React Hook Form with the shared Zod resolver now manages intake fields and validation. TanStack Query replaces SWR for reads, cache invalidation and mutations. The click-to-open sheet design is retained.
+
+Verification: 144 backend and 54 frontend unit tests, 20 desktop/mobile browser checks, lint, strict TypeScript, formatting and production Docker build/health checks passed. Browser checks include initial read failures, retry recovery, cached rows during failed refreshes, server field errors with retained input, and writes without automatic retries. The in-app browser also confirmed first-invalid-field focus and error removal after correction; no console warnings/errors were captured. No server logic or database schema changed, so the database and queue integration suites were not rerun for this migration.
+
 **Requested interaction revision**
 
 The user requested click-to-open side sheets instead of permanently visible desktop details. This intentionally supersedes the original reference's persistent panel. The original comparison history below documents the initial implementation.

@@ -23,6 +23,8 @@ import { BookingRow } from "./booking-row";
 type BookingBoardProps = {
   view: "dispatch" | "history";
   bookings: BookingList | null;
+  loading?: boolean;
+  refreshing?: boolean;
   status: string;
   priority: string;
   page: number;
@@ -38,6 +40,8 @@ type BookingBoardProps = {
 export function BookingBoard({
   view,
   bookings,
+  loading = bookings === null,
+  refreshing = false,
   status,
   priority,
   page,
@@ -131,10 +135,11 @@ export function BookingBoard({
             variant="ghost"
             size="icon-sm"
             aria-label="Refresh bookings"
+            disabled={refreshing}
             onClick={onRefresh}
             className="text-stone-500"
           >
-            <RefreshCw className="size-4" />
+            <RefreshCw className={cn("size-4", refreshing && "animate-spin")} />
           </Button>
         </div>
       </div>
@@ -145,7 +150,11 @@ export function BookingBoard({
         <span>Status</span>
         <span>Ambulance</span>
       </div>
-      {!bookings ? (
+      {!bookings && !loading ? (
+        <p className="py-12 text-center text-sm text-stone-600">
+          Bookings could not be loaded. Use Retry above to try again.
+        </p>
+      ) : !bookings ? (
         <div
           className="space-y-1 py-4"
           role="status"
