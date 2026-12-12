@@ -1,0 +1,14 @@
+tmp/
+**/.env
+**/.env.*
+**/.vercel/
+**/node_modules/
+**/.next/
+**/src/generated/
+**/coverage/
+**/test-results/
+**/playwright-report/
+**/dist/
+**/.aws-sam/
+**/*.tsbuildinfo
+rapiddispatch/design/
