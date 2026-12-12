@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { getPool } from "@/server/db";
 import { route } from "@/server/http";
-import { PostgresQueue } from "@/server/queue/postgres-queue";
-import { consumeNotifications } from "@/server/queue/consumer";
+import { getSqsQueue } from "@/server/queue/sqs-queue";
+import { publishOutbox } from "@/server/queue/outbox";
 
 export const dynamic = "force-dynamic";
 export const GET = route(async (request: Request) => {
@@ -16,6 +16,6 @@ export const GET = route(async (request: Request) => {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
   return NextResponse.json({
-    processed: await consumeNotifications(new PostgresQueue(getPool())),
+    published: await publishOutbox(getPool(), getSqsQueue()),
   });
 });

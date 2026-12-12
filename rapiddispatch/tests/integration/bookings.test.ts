@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
 import { Pool } from "pg";
 import {
   afterAll,
@@ -18,7 +18,8 @@ import {
   getSummary,
   listBookings,
 } from "@/server/bookings";
-import { PostgresQueue } from "@/server/queue/postgres-queue";
+import { publishOutbox } from "@/server/queue/outbox";
+import { InMemoryQueue } from "@/server/queue/queue";
 import { consumeNotifications } from "@/server/queue/consumer";
 import type { BookingStatus } from "@/lib/domain/types";
 
@@ -60,21 +61,14 @@ async function advanceTo(status: BookingStatus) {
   }
   return getBooking(pool, booking.id);
 }
-beforeAll(async () => {
-  const existing = await pool.query<{ table: string | null }>(
-    "SELECT to_regclass('public.bookings') AS table",
-  );
-  if (!existing.rows[0].table)
-    await pool.query(
-      await readFile(
-        new URL("../../db/migrations/001_initial.sql", import.meta.url),
-        "utf8",
-      ),
-    );
+beforeAll(() => {
+  execFileSync(process.execPath, ["--import", "tsx", "scripts/migrate.ts"], {
+    env: { ...process.env, DATABASE_URL: url },
+  });
 });
 beforeEach(async () => {
   await pool.query(
-    "TRUNCATE notification_events, booking_status_history, bookings, ambulances RESTART IDENTITY CASCADE",
+    "TRUNCATE notification_outbox, booking_status_history, bookings, ambulances RESTART IDENTITY CASCADE",
   );
 });
 afterAll(async () => {
@@ -106,13 +100,15 @@ describe("PostgreSQL booking lifecycle", () => {
     expect(
       (
         await pool.query(
-          "SELECT payload->>'type' AS type FROM notification_events ORDER BY created_at",
+          "SELECT payload->>'type' AS type FROM notification_outbox ORDER BY created_at",
         )
       ).rows.map((row) => row.type),
     ).toEqual(["booking.assigned", "booking.completed"]);
     const log = vi.fn();
-    expect(await consumeNotifications(new PostgresQueue(pool), log)).toBe(2);
-    expect(await consumeNotifications(new PostgresQueue(pool), log)).toBe(0);
+    const queue = new InMemoryQueue();
+    expect(await publishOutbox(pool, queue)).toBe(2);
+    expect(await publishOutbox(pool, queue)).toBe(0);
+    expect(await consumeNotifications(queue, log)).toBe(2);
   });
   it.each(["requested", "assigned", "en_route", "at_pickup"] as const)(
     "cancels from %s and frees any assigned ambulance",
@@ -233,7 +229,7 @@ describe("assignment under concurrency", () => {
         .rowCount,
     ).toBe(1);
     expect(
-      (await pool.query("SELECT id FROM notification_events")).rowCount,
+      (await pool.query("SELECT id FROM notification_outbox")).rowCount,
     ).toBe(1);
   });
   it("assigns different vehicles to simultaneous bookings when enough vehicles exist", async () => {
@@ -290,7 +286,7 @@ describe("assignment under concurrency", () => {
     });
     expect((await getBooking(pool, booking.id)).history).toHaveLength(1);
     expect(
-      (await pool.query("SELECT id FROM notification_events")).rowCount,
+      (await pool.query("SELECT id FROM notification_outbox")).rowCount,
     ).toBe(0);
   });
   it("uses the unique index to reject accidental duplicate active assignments", async () => {
@@ -316,36 +312,71 @@ describe("assignment under concurrency", () => {
   });
 });
 
-describe("durable notification queue", () => {
-  it("leaves notifications pending when a consumer fails", async () => {
+describe("transactional notification outbox", () => {
+  it("leaves events pending when SQS publication fails", async () => {
     await ambulance();
     await advanceTo("assigned");
-    const queue = new PostgresQueue(pool);
-    await expect(
-      queue.consume(async () => {
-        throw new Error("SMS failed");
-      }),
-    ).rejects.toThrow("SMS failed");
+    const queue = new InMemoryQueue();
+    const publish = vi
+      .spyOn(queue, "publish")
+      .mockRejectedValueOnce(new Error("SQS unavailable"));
+    await expect(publishOutbox(pool, queue)).rejects.toThrow("SQS unavailable");
     expect(
       (
         await pool.query(
-          "SELECT id FROM notification_events WHERE processed_at IS NULL",
+          "SELECT id FROM notification_outbox WHERE published_at IS NULL",
         )
       ).rowCount,
     ).toBe(1);
+    expect(
+      (await pool.query("SELECT id FROM bookings WHERE status = 'assigned'"))
+        .rowCount,
+    ).toBe(1);
+    publish.mockRestore();
+    expect(await publishOutbox(pool, queue)).toBe(1);
     expect(await consumeNotifications(queue, vi.fn())).toBe(1);
   });
-  it("prevents two consumers from handling the same event simultaneously", async () => {
+  it("prevents competing relays from publishing the same row concurrently", async () => {
     await ambulance();
     await advanceTo("assigned");
-    const handler = vi.fn(async () => {
-      await pool.query("SELECT pg_sleep(0.1)");
-    });
+    const queue = new InMemoryQueue();
+    const original = queue.publish.bind(queue);
+    const publish = vi
+      .spyOn(queue, "publish")
+      .mockImplementation(async (event) => {
+        await pool.query("SELECT pg_sleep(0.1)");
+        await original(event);
+      });
     const results = await Promise.all([
-      new PostgresQueue(pool).consume(handler),
-      new PostgresQueue(pool).consume(handler),
+      publishOutbox(pool, queue),
+      publishOutbox(pool, queue),
     ]);
     expect(results.reduce((sum, count) => sum + count, 0)).toBe(1);
-    expect(handler).toHaveBeenCalledTimes(1);
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
+  it("rolls back assignment, history and vehicle reservation if recording the event fails", async () => {
+    const vehicle = await ambulance();
+    const booking = await createBooking(pool, input);
+    await pool.query(
+      "ALTER TABLE notification_outbox ADD CONSTRAINT simulate_outbox_failure CHECK (false) NOT VALID",
+    );
+    try {
+      await expect(assignBooking(pool, booking.id)).rejects.toMatchObject({
+        code: "23514",
+      });
+      expect((await getBooking(pool, booking.id)).status).toBe("requested");
+      expect((await getBooking(pool, booking.id)).history).toHaveLength(1);
+      expect(
+        (
+          await pool.query("SELECT status FROM ambulances WHERE id = $1", [
+            vehicle,
+          ])
+        ).rows[0].status,
+      ).toBe("available");
+    } finally {
+      await pool.query(
+        "ALTER TABLE notification_outbox DROP CONSTRAINT simulate_outbox_failure",
+      );
+    }
   });
 });

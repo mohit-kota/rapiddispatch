@@ -11,13 +11,19 @@ export async function consumeNotifications(
   log = console.info,
 ): Promise<number> {
   return queue.consume(async (event) => {
-    // Only fictional seeded/user-entered demo data belongs in this assignment.
-    log(
-      JSON.stringify({
-        eventId: event.id,
-        to: event.phone,
-        message: smsText(event),
-      }),
-    );
+    notifyPatient(event, log);
   });
+}
+
+export function notifyPatient(
+  event: NotificationEvent,
+  log = console.info,
+): void {
+  log(
+    JSON.stringify({
+      eventId: event.id,
+      to: event.phone,
+      message: smsText(event),
+    }),
+  );
 }

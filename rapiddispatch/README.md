@@ -10,14 +10,14 @@ From this directory:
 docker compose up --build
 ```
 
-Open **http://localhost:3000**. Compose starts PostgreSQL, runs migrations and an idempotent seed, then starts the production app and a separate notification worker. No `.env` file or local Node installation is needed for Docker. First boot seeds 12 ambulances across Hyderabad and six fictional bookings at different stages.
+Open **http://localhost:3000**. Compose starts PostgreSQL and LocalStack SQS, runs migrations and an idempotent seed, then starts the production app and a separate notification worker. No `.env` file or local Node installation is needed for Docker. First boot seeds 12 ambulances across Hyderabad and six fictional bookings at different stages.
 
 ```sh
 docker compose logs -f worker   # simulated SMS notifications
 docker compose down            # keep database volume
 ```
 
-The database is bound only to localhost on port **54329**. The development credentials in Compose are for this local assignment. Re-running setup never resets existing trips or ambulance availability.
+The database is bound only to localhost on port **54329**; LocalStack is bound to localhost on **4566**. The development credentials in Compose are for this local assignment. Re-running setup never resets existing trips or ambulance availability.
 
 ## Develop locally
 
@@ -26,7 +26,7 @@ Use Node **22.18+ (22.x)**, npm, and Docker:
 ```sh
 npm ci
 cp .env.example .env
-docker compose up -d db
+docker compose up -d db localstack
 npm run db:migrate
 npm run db:seed -- --demo
 npm run dev
@@ -34,7 +34,7 @@ npm run dev
 
 Development and production builds both use **Turbopack**. Components in `src/components/ui` are generated from **shadcn/ui**, with Radix primitives and Tailwind CSS. SWR handles polling every five seconds, refresh on focus, and revalidation after actions. There is no separate frontend API origin to configure.
 
-For a separate worker during local development, set `NOTIFICATION_MODE=worker` in `.env` and run `npm run worker` in another terminal. Otherwise, `after()` invokes the consumer after assignment and completion responses.
+Run `npm run worker` in a second terminal to consume local SQS messages and log the simulated SMS. With `NOTIFICATION_MODE=after` (the local/Vercel default), API requests relay pending events to SQS after responding. The worker also relays pending events as a retry path. Docker sets `NOTIFICATION_MODE=worker` so its separate worker handles both relay and consumption. There is no in-process notification delivery in the deployed API.
 
 ## Tests and checks
 
@@ -52,7 +52,7 @@ docker compose exec -T db createdb -U dispatch rapiddispatch_test
 TEST_DATABASE_URL=postgresql://dispatch:dispatch@localhost:54329/rapiddispatch_test npm run test:integration
 ```
 
-Run `createdb` only once. The integration suite installs its schema on first use.
+Run `createdb` only once. The integration suite applies pending SQL migrations before running. If upgrading an older checkout whose test schema was created without migration history, recreate only `rapiddispatch_test` first; leave the main database intact.
 
 ```sh
 npx playwright install chromium
@@ -61,11 +61,21 @@ npm run test:e2e
 
 Browser tests run against the seeded development database. They create fictional test trips, complete or cancel them, and leave their history available. Start the database, migrate and seed before running them. Playwright starts Next.js automatically if needed. Both desktop and mobile Chromium are covered. To use an existing Chrome installation, run `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`. Set `PLAYWRIGHT_BASE_URL` and `PLAYWRIGHT_SERVER_COMMAND` to target a different local port or production server.
 
-Verified locally: **85 unit tests**, **22 PostgreSQL integration tests**, and **10 desktop/mobile browser tests** pass. Domain rules and the in-memory queue/consumer have 100% line and branch coverage. Production builds, fresh-volume Compose startup, the separate worker, and `after()` notification delivery were also checked.
+Verified locally: **96 unit tests**, **23 PostgreSQL integration tests**, **5 real SQS/LocalStack integration tests**, and **10 desktop/mobile browser tests** pass. The domain rules and the in-memory queue/consumer retain full line and branch coverage. The SQS adapter and Lambda handler also have focused unit tests for acknowledgement, failure and partial-batch retry behavior. A local smoke check verified failed SQS publication, later recovery through `after()`, and consumption through the bundled Lambda handler. The SAM template passed static `cfn-lint` validation; it has not been deployed to AWS.
+
+Run the real SQS checks after LocalStack is healthy:
+
+```sh
+docker compose up -d --wait localstack
+npm run test:sqs
+npm run build:consumer
+```
+
+SQS tests create and remove uniquely named test queues. They allow only a localhost LocalStack endpoint and do not purge the application's queue.
 
 Coverage includes every pair of booking statuses (49 combinations), cancellation eligibility, nearest-vehicle ranking, ALS preference and BLS fallback, input validation, notification retries, competing assignments, same-booking double clicks, duplicate-assignment constraint enforcement, history, filtering, pagination, and competing consumers. Browser checks cover the whole trip, cancellation, validation, cross-dispatcher polling, API errors, and mobile layout.
 
-The repository-level GitHub Actions workflow runs formatting, lint, TypeScript, coverage, PostgreSQL integration tests, a production build, and browser tests. If publishing this subdirectory as its own repository, copy `../.github/workflows/ci.yml` into it and remove its `rapiddispatch/` working-directory/path prefixes.
+The repository-level GitHub Actions workflow runs formatting, lint, TypeScript, coverage, PostgreSQL integration tests, real LocalStack SQS tests, the Lambda bundle, a production build, and browser tests. If publishing this subdirectory as its own repository, copy `../.github/workflows/ci.yml` into it and remove its `rapiddispatch/` working-directory/path prefixes.
 
 ## API
 
@@ -81,7 +91,7 @@ The canonical API prefix is `/api`. Rewrites also expose the assignment's exact 
 | GET    | `/api/ambulances`             | Fleet and current availability                          |
 | GET    | `/api/summary`                | All-time counts and average requested-to-pickup minutes |
 | GET    | `/api/health`                 | Database/schema readiness; 200 or 503                   |
-| GET    | `/api/internal/notifications` | Protected consumer endpoint for retries                 |
+| GET    | `/api/internal/notifications` | Protected SQS outbox relay for retries                  |
 
 ```sh
 curl -X POST http://localhost:3000/api/bookings \
@@ -107,25 +117,69 @@ A critical request chooses the nearest **available ALS**, even if a BLS is close
 
 Assignment locks the booking, ranks free candidates, and locks a candidate with `FOR UPDATE SKIP LOCKED` before reserving it. A competing dispatcher can try the next vehicle. Two clicks on one booking serialize and the later click returns 409. A partial unique index independently prevents one ambulance from belonging to two active bookings. Status changes lock the same booking row, so stale or simultaneous moves cannot skip stages or add duplicate history.
 
-## Notifications
+## Notifications: SQS and LocalStack
 
-`NotificationQueue` has `publish` and `consume` operations. The in-memory implementation is used in unit tests. The app uses a small **PostgreSQL-backed queue** so no extra AWS credentials or LocalStack service is required and queued events survive serverless restarts. This follows the assignment's queue-interface option while using the already-required database for persistence.
+```text
+Booking transaction -> PostgreSQL outbox -> SQS -> separate consumer -> SMS log
+```
 
-Assignment/completion insert an event in the **same transaction** as the booking change. A separate consumer formats and logs the simulated SMS. Consumers claim rows with `FOR UPDATE SKIP LOCKED`, mark successful events processed, and leave failed batches pending. Delivery is **at least once**: if a process stops after logging but before commit, a retry may log the same event again. Every message includes a stable event ID for deduplication.
+`SqsQueue` implements `NotificationQueue` with the AWS SDK v3. The in-memory implementation remains for isolated unit tests. LocalStack emulates SQS locally; the same adapter targets real AWS when `SQS_ENDPOINT` is omitted.
 
-Docker runs `scripts/worker.ts` in a separate service. Vercel uses the same consumer after responses via Next.js `after()`; the database remains the durable queue. A protected daily cron retries pending messages. `after()` is best-effort, so failed delivery can wait until the next event or retry run. For tighter delivery guarantees, use a frequent worker/scheduler. An SQS adapter can implement the queue interface; its publish/ack and database transaction boundary would need an outbox relay. Actual SQS/Lambda deployment is not included.
+A booking change and its event record commit in one PostgreSQL transaction. The **outbox is only a publication buffer**, not the message queue or SMS consumer. The relay sends pending events to SQS and marks them published only after SQS accepts them. An unavailable SQS service therefore leaves committed bookings intact and their events pending. Competing relays use `FOR UPDATE SKIP LOCKED`.
 
-## Import into Vercel
+The Docker worker relays pending events, long-polls SQS, validates messages, logs the simulated SMS, and deletes each message only after successful handling. Failed messages become visible again after the visibility timeout. Valid messages in a batch are acknowledged even when another message fails. After five failed receives, SQS moves a message to the configured dead-letter queue.
+
+For Vercel, `after()` runs only the outbox relay after assignment/completion responses. **The separate deployed consumer is an SQS-triggered Lambda**. Its partial-batch response reports only failed message IDs so successful messages can be acknowledged. The SAM template configures the source queue, DLQ, consumer and IAM permissions; it is supplied for deployment rather than automatically creating cloud resources.
+
+Delivery is **at least once**. A relay crash after SQS accepts a send but before the database commit can publish the same event again, and SQS itself can redeliver. Every message includes the stable event ID. Logging duplicates is acceptable for the assignment; a real SMS integration must deduplicate by event ID.
+
+The local image is pinned to **LocalStack 4.14.0**, which can run without an auth token. Newer releases require authenticated usage; this pin keeps the take-home's one-command setup free of account setup. See [LocalStack's migration guidance](https://blog.localstack.cloud/localstack-single-image-next-steps/). Upgrade the image with a token if you need maintained LocalStack releases. No Docker socket is mounted because local testing uses only SQS, not Lambda emulation. LocalStack queue contents are ephemeral in this setup, so restarting its container can discard local messages; use real SQS for deployed delivery durability.
+
+Migration `002_notification_outbox.sql` preserves the old event rows. Events already marked processed stay marked published so previously logged notifications are not sent again; pending rows are relayed to SQS.
+
+## Prepare AWS and import into Vercel
+
+The frontend and REST API run on Vercel; PostgreSQL is hosted separately; AWS runs SQS and the Lambda consumer. LocalStack is for local development and CI only.
+
+### AWS queue and consumer
+
+With the AWS SAM CLI installed and an AWS deployment identity configured, build the standalone Lambda bundle and deploy its template from this directory:
+
+```sh
+npm ci
+npm run build:consumer
+sam deploy --template-file infra/template.yaml --guided --region ap-south-1
+```
+
+The guided deployment requests permission to create IAM resources and uploads the local Lambda artifact. It creates the source queue, its DLQ, the SQS-triggered Lambda, and a publisher managed policy. It does not create an IAM user or access keys. The outputs include `QueueUrl`, `PublisherPolicyArn`, `DeadLetterQueueUrl` and `ConsumerFunctionName`.
+
+Grant the identity used by Vercel the output publisher policy (`sqs:SendMessage` on this queue only). The Lambda uses its own execution role with queue polling/deletion and CloudWatch logging permissions. The queue's 90-second visibility timeout is six times the Lambda's 15-second timeout, following [AWS guidance](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-configure.html). Inspect the Lambda's CloudWatch logs for simulated SMS messages. Cloud deployment has not been performed by this repository setup.
+
+### Vercel application
 
 1. Push this repository to GitHub without squashing its implementation commits. Import it in Vercel with **Root Directory = `rapiddispatch`**, **Framework Preset = Next.js**, **Node.js = 22.x**, and **Build Command = `npm run build`**. If this app is the repository root, use `.` instead.
-2. Connect a hosted PostgreSQL database. Use a provider's **pooled, TLS-enabled** connection URL for runtime. Set the server-only `DATABASE_URL` in Vercel; do not prefix it with `NEXT_PUBLIC_`. Vercel's [Postgres documentation](https://vercel.com/docs/postgres) describes connecting a database through the Marketplace.
-3. Set `NOTIFICATION_MODE=after` and `CRON_SECRET` to a long random secret, for example one generated locally with `openssl rand -hex 32`. Do not commit secrets.
-4. Before serving traffic, run `npm run db:migrate` and `npm run db:seed -- --demo` against the hosted database from a trusted local shell. Supply `DATABASE_URL` through your local environment. For migrations, use a direct database URL if your pooler does not support session-level advisory locks. Migrations are explicit, not a side effect of each build or preview deploy.
-5. Deploy, visit `/api/health`, then create/assign/complete a fictional trip and check function logs for SMS messages. Ensure the reviewer can access any deployment protection you enable. Preview deployments should use a separate development database.
+2. Connect a hosted PostgreSQL database. Use a provider's **pooled, TLS-enabled** runtime URL. Set the server-only `DATABASE_URL`; do not use a `NEXT_PUBLIC_` prefix. See [Vercel's Postgres documentation](https://vercel.com/docs/postgres).
+3. Configure the following server-only environment variables. Never use LocalStack's `test` credentials in a cloud deployment.
 
-`vercel.json` schedules retry consumption daily at 00:00 UTC (05:30 IST). The normal path processes messages immediately after a successful mutation. The daily schedule fits [Hobby cron scheduling limits](https://vercel.com/docs/cron-jobs/usage-and-pricing#hobby-scheduling-limits); on a suitable plan, use `* * * * *` for faster retries. Vercel sends `Authorization: Bearer <CRON_SECRET>` automatically; the endpoint denies calls with an absent or wrong token. See [securing cron jobs](https://vercel.com/docs/cron-jobs/manage-cron-jobs#securing-cron-jobs).
+| Variable                                     | Vercel value                                                     |
+| -------------------------------------------- | ---------------------------------------------------------------- |
+| `DATABASE_URL`                               | Hosted PostgreSQL connection string                              |
+| `AWS_REGION`                                 | Region of the deployed SQS queue, e.g. `ap-south-1`              |
+| `SQS_QUEUE_URL`                              | `QueueUrl` from the SAM deployment outputs                       |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Credentials for the publisher identity                           |
+| `AWS_SESSION_TOKEN`                          | Also set if using temporary AWS credentials                      |
+| `NOTIFICATION_MODE`                          | `after`                                                          |
+| `CRON_SECRET`                                | A long random secret, e.g. generated with `openssl rand -hex 32` |
+| `SQS_ENDPOINT`                               | **Omit**; this variable is only for LocalStack                   |
 
-The app has no dispatcher authentication because it was not required. It is an assignment demo for fictional data, not a production emergency system. Keep a shared review deployment protected if needed.
+4. Before serving traffic, run `npm run db:migrate` and `npm run db:seed -- --demo` against the hosted database from a trusted local shell. Supply `DATABASE_URL` through your local environment. Use a direct URL for migrations if the pooler does not support session-level advisory locks. Migrations do not run as a side effect of every build or preview deploy.
+5. Deploy, visit `/api/health`, then assign and complete a fictional trip. Check the Lambda logs for both notifications. Reviewer access must cover any deployment protection you enable. Preview deployments should have separate development resources.
+
+`vercel.json` schedules a **publication retry** daily at 00:00 UTC (05:30 IST). The protected endpoint publishes pending outbox rows to SQS and returns `{ "published": n }`; it never consumes messages. SQS retries already-published messages independently. The daily schedule fits [Hobby cron limits](https://vercel.com/docs/cron-jobs/usage-and-pricing#hobby-scheduling-limits). Vercel sends `Authorization: Bearer <CRON_SECRET>` automatically; absent/wrong credentials are rejected. See [securing cron jobs](https://vercel.com/docs/cron-jobs/manage-cron-jobs#securing-cron-jobs).
+
+`after()` is best-effort. If publication fails and no new booking event arrives, the pending event can wait until the daily cron. On a suitable Vercel plan, change the schedule to `* * * * *` for shorter publication retry delays, or run the existing worker continuously against AWS. Do not run both the polling worker and Lambda against a production queue unless competing consumption is intentional.
+
+The app has no dispatcher authentication because it was not required. This is an assignment demo with fictional data, not a production emergency system. Keep a shared review deployment protected if needed.
 
 ## Code map
 
@@ -134,16 +188,17 @@ The app has no dispatcher authentication because it was not required. It is an a
 - `src/server/queue`: queue contract, implementations and consumer.
 - `src/app/api`: thin HTTP handlers with consistent errors.
 - `src/components/dispatch`: booking form, board, details, fleet and data fetching.
-- `db/migrations`, `scripts`: schema, idempotent setup, seed and worker.
+- `db/migrations`, `scripts`: schema, idempotent setup, seed and relay/worker.
+- `localstack`, `infra`: local SQS initialization and the AWS SAM deployment template.
 
 Plain `pg` keeps row-lock behavior visible and avoids an ORM layer for a handful of tables. API logic stays outside Next.js handlers so it can be tested directly against PostgreSQL. There is one app to deploy and no cross-origin configuration.
 
 ## Known gaps and next improvements
 
 - Add dispatcher authentication, authorization, audit identity and rate limiting before any real use.
-- Add an SQS outbox relay, per-event backoff, dead-letter handling and real SMS delivery with deduplication.
+- Add real SMS delivery with event-ID deduplication, outbox publication backoff and DLQ monitoring/redrive operations.
 - Fleet positions are seeded; road routing, GPS updates and ETA are outside the core scope.
-- The summary is all-time, not the optional daily-report endpoint. No Lambda/SQS infrastructure or screen recording is included.
+- The summary is all-time, not the optional daily-report endpoint. The SQS/Lambda template is included but has not been deployed to AWS. No screen recording is included.
 - Polling is intentionally simple; cursor pagination and push updates would suit a larger dispatch operation.
 - Keep the hosted database near the Vercel execution region and monitor connection limits before scaling.
 
@@ -155,4 +210,5 @@ Plain `pg` keeps row-lock behavior visible and avoids an ORM layer for a handful
 4. Codex used the shadcn CLI to install the UI primitives.
 5. Automated checks caught type mismatches and a React polling-hook issue; the implementation was corrected.
 6. Database concurrency tests checked the locking strategy instead of relying on mocked assignment behavior.
-7. The candidate must review the code and describe their own corrections and decisions honestly before submission.
+7. Codex replaced the custom database queue with SQS/LocalStack, preserving publication safety through a transactional outbox.
+8. The candidate must review the code and describe their own corrections and decisions honestly before submission.

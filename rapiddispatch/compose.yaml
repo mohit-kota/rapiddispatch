@@ -15,6 +15,27 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+  localstack:
+    # shortcut: 4.14 predates required auth tokens; upgrade with a token when needed.
+    image: localstack/localstack:4.14.0
+    environment:
+      SERVICES: sqs
+      AWS_DEFAULT_REGION: ap-south-1
+      SQS_ENDPOINT_STRATEGY: path
+    ports:
+      - "127.0.0.1:4566:4566"
+    volumes:
+      - ./localstack/init-sqs.sh:/etc/localstack/init/ready.d/init-sqs.sh:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "awslocal sqs get-queue-url --region ap-south-1 --queue-name rapiddispatch-notifications >/dev/null",
+        ]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 10s
   setup:
     build:
       context: .
@@ -32,12 +53,19 @@ services:
     environment:
       DATABASE_URL: postgresql://dispatch:dispatch@db:5432/rapiddispatch
       NOTIFICATION_MODE: worker
+      AWS_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      SQS_ENDPOINT: http://localstack:4566
+      SQS_QUEUE_URL: http://localstack:4566/queue/ap-south-1/000000000000/rapiddispatch-notifications
       HOSTNAME: 0.0.0.0
     ports:
       - "3000:3000"
     depends_on:
       setup:
         condition: service_completed_successfully
+      localstack:
+        condition: service_healthy
     healthcheck:
       test:
         [
@@ -55,10 +83,18 @@ services:
       target: tools
     environment:
       DATABASE_URL: postgresql://dispatch:dispatch@db:5432/rapiddispatch
+      AWS_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      SQS_ENDPOINT: http://localstack:4566
+      SQS_QUEUE_URL: http://localstack:4566/queue/ap-south-1/000000000000/rapiddispatch-notifications
     command: ["npm", "run", "worker"]
     init: true
+    stop_grace_period: 20s
     depends_on:
       setup:
         condition: service_completed_successfully
+      localstack:
+        condition: service_healthy
 volumes:
   dispatch-data:

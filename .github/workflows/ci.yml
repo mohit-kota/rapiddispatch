@@ -24,6 +24,11 @@ jobs:
       DATABASE_URL: postgresql://dispatch:dispatch@localhost:5432/rapiddispatch
       TEST_DATABASE_URL: postgresql://dispatch:dispatch@localhost:5432/rapiddispatch_test
       CRON_SECRET: ci-test-secret
+      AWS_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      SQS_ENDPOINT: http://localhost:4566
+      SQS_QUEUE_URL: http://localhost:4566/queue/ap-south-1/000000000000/rapiddispatch-notifications
       PLAYWRIGHT_SERVER_COMMAND: npm start -- --hostname 127.0.0.1
     steps:
       - uses: actions/checkout@v4
@@ -37,6 +42,9 @@ jobs:
       - run: npm run test:coverage
       - run: PGPASSWORD=dispatch psql -h localhost -U dispatch -d rapiddispatch -c 'CREATE DATABASE rapiddispatch_test;'
       - run: npm run test:integration
+      - run: docker compose up -d --wait localstack
+      - run: npm run test:sqs
+      - run: npm run build:consumer
       - run: npm run db:migrate && npm run db:seed -- --demo
       - run: npm run build
       - run: npx playwright install --with-deps chromium

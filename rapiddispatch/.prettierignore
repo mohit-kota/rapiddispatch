@@ -6,3 +6,6 @@ test-results
 package-lock.json
 *.tsbuildinfo
 .env
+
+dist/
+.aws-sam/

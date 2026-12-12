@@ -1,0 +1,58 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: RapidDispatch SQS queues and simulated SMS consumer
+Resources:
+  NotificationDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+  NotificationQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      VisibilityTimeout: 90
+      ReceiveMessageWaitTimeSeconds: 10
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt NotificationDeadLetterQueue.Arn
+        maxReceiveCount: 5
+  NotificationConsumer:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../dist/notification-consumer/
+      Handler: index.handler
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      Timeout: 15
+      MemorySize: 128
+      Policies:
+        - SQSPollerPolicy:
+            QueueName: !GetAtt NotificationQueue.QueueName
+      Events:
+        Notifications:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt NotificationQueue.Arn
+            BatchSize: 10
+            FunctionResponseTypes: [ReportBatchItemFailures]
+  NotificationPublisherPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Attach to the identity used by Vercel to publish notification events
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: sqs:SendMessage
+            Resource: !GetAtt NotificationQueue.Arn
+Outputs:
+  QueueUrl:
+    Value: !Ref NotificationQueue
+  QueueArn:
+    Value: !GetAtt NotificationQueue.Arn
+  DeadLetterQueueUrl:
+    Value: !Ref NotificationDeadLetterQueue
+  PublisherPolicyArn:
+    Value: !Ref NotificationPublisherPolicy
+  ConsumerFunctionName:
+    Value: !Ref NotificationConsumer

@@ -12,7 +12,7 @@ import type {
 } from "@/lib/domain/types";
 import type { BookingQuery, CreateBookingInput } from "@/lib/domain/validation";
 import { transaction } from "./db";
-import { enqueueNotification } from "./queue/postgres-queue";
+import { recordNotification } from "./queue/outbox";
 
 type BookingRow = Omit<Booking, "createdAt" | "updatedAt"> & {
   createdAt: Date;
@@ -168,7 +168,7 @@ export async function assignBooking(pool: Pool, id: string): Promise<Booking> {
         [id, candidate.id, distanceKm(candidate, booking.pickup)],
       );
       await addHistory(client, id, "assigned");
-      await enqueueNotification(client, {
+      await recordNotification(client, {
         id: randomUUID(),
         bookingId: id,
         type: "booking.assigned",
@@ -209,7 +209,7 @@ export async function changeBookingStatus(
       );
     }
     if (status === "completed" && booking.assignedAmbulance) {
-      await enqueueNotification(client, {
+      await recordNotification(client, {
         id: randomUUID(),
         bookingId: id,
         type: "booking.completed",
