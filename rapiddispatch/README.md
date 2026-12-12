@@ -2,6 +2,8 @@
 
 Start with the [main README](../README.md) for the overview, one-command setup, stack and test results. This guide covers local development and the implementation details. See [deployment and service inventory](../DEPLOYMENT.md) for the current hosted setup.
 
+The [AI usage note](../README.md#ai-usage) describes how AI tools were used for this assignment.
+
 Local dashboards: [SQS Admin](http://localhost:3999) and [Jaeger](http://localhost:16686). See [viewing local dashboards](../README.md#local-dashboards) for startup commands and queue/trace selection.
 
 Ambulance booking and dispatch for one city, built for the RED.Health SDE 1 take-home assignment. Next.js App Router supplies both the React dispatcher UI and the Node.js REST API. TypeScript is strict throughout. Prisma ORM handles application persistence. All seeded patient information is fictional.

@@ -183,3 +183,13 @@ DEPLOYMENT.md               Current service inventory and deployment instruction
 ## Known limitations
 
 The app uses seeded ambulance positions and an ETA based on an assumed 25 km/h. It has no dispatcher authentication, authorization or rate limiting, and sends simulated notifications only. LocalStack queues and Jaeger traces are ephemeral. Real use would require access controls, real SMS delivery with deduplication, hosted notification infrastructure and operational monitoring.
+
+## AI usage
+
+- OpenAI Codex generated, refactored and debugged frontend and backend code.
+- AI assistance covered booking workflows, ambulance assignment, validation and Prisma migrations.
+- It helped build the interface with shadcn/ui, React Hook Form and TanStack Query.
+- It also helped implement SQS/outbox notifications, WebSockets, logging, tracing and Docker setup.
+- Codex generated backend, frontend, database, queue and browser tests.
+- Test, lint, typecheck and build feedback guided fixes to concurrency, UI behavior and deployment configuration.
+- Architecture and scope were refined through prompts and review, including the side sheet, Prisma Migrate and local notification/tracing services.
