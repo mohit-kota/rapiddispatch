@@ -1,6 +1,5 @@
 .dispatch-workspace {
   --sidebar-width: clamp(192px, 15.8vw, 232px);
-  --detail-width: clamp(340px, 30.4vw, 460px);
   min-height: 100dvh;
   background: #fafafa;
   color: #1c1917;
@@ -117,11 +116,6 @@
   grid-row: 3;
   text-align: right;
 }
-.trip-panel {
-  min-width: 0;
-  border-left: 1px solid #e7e5e4;
-  background: white;
-}
 .trip-panel-content {
   padding: 28px 24px;
 }
@@ -185,19 +179,6 @@
   }
   .dispatch-mobile-nav {
     display: none;
-  }
-}
-@media (min-width: 1280px) {
-  .dispatch-rails {
-    grid-template-columns: minmax(0, 1fr) var(--detail-width);
-  }
-  .trip-panel {
-    position: sticky;
-    top: 0;
-    align-self: start;
-    min-height: calc(100dvh - 76px);
-    max-height: 100dvh;
-    overflow-y: auto;
   }
 }
 @media (max-width: 639px) {

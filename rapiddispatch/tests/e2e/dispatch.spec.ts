@@ -1,10 +1,33 @@
 import { expect, test, type Page } from "@playwright/test";
 
-async function closeMobileDetails(page: Page) {
+async function closeTripDetails(page: Page) {
   const sheet = page.getByRole("dialog", { name: "Trip details", exact: true });
   if (await sheet.isVisible())
     await sheet.getByRole("button", { name: "Close", exact: true }).click();
 }
+
+test("trip details open only after selecting a booking and dismiss with Escape", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const details = page.getByRole("dialog", {
+    name: "Trip details",
+    exact: true,
+  });
+  await expect(page.getByTestId("booking-row").first()).toBeVisible();
+  await expect(details).toHaveCount(0);
+  const row = page.getByTestId("booking-row").first().getByRole("button");
+  await expect(row).toHaveAttribute("aria-pressed", "false");
+  await row.click();
+  await expect(details).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(details).toHaveCount(0);
+  await expect(row).toBeFocused();
+  await row.click();
+  await expect(details).toBeVisible();
+  await details.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(details).toHaveCount(0);
+});
 
 test("dispatcher can create, assign and complete an ambulance trip", async ({
   page,
@@ -54,7 +77,7 @@ test("dispatcher can create, assign and complete an ambulance trip", async ({
     await details.getByRole("button", { name: action, exact: true }).click();
   }
   await expect(card).toHaveCount(0);
-  await closeMobileDetails(page);
+  await closeTripDetails(page);
   await page.getByRole("button", { name: "Trip history", exact: true }).click();
   const historicalCard = page
     .getByTestId("booking-row")

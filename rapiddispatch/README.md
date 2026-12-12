@@ -38,9 +38,9 @@ Run `npm run realtime` in a second terminal for socket updates with `next dev`. 
 
 ## Dispatcher interface
 
-The selected **Priority Desk** design is implemented in the existing app. Desktop has a compact priority queue and a persistent selected-trip panel. The panel shows the actual contact, route, history and next valid action. On smaller screens, selecting a booking opens a dismissible trip sheet. Status and priority filters, six-row pagination, fleet availability and trip history use the existing API and socket updates.
+The selected **Priority Desk** design is implemented in the existing app. The queue uses the available page width, with no trip selected on initial load. Selecting a booking opens a dismissible right-side sheet on desktop and mobile. The sheet shows the actual contact, route, history and next valid action; close it with Escape, the close button or the backdrop. Status and priority filters, six-row pagination, fleet availability and trip history use the existing API and socket updates.
 
-Dispatch components live in `src/components/dispatch`: `workspace-shell` owns navigation, `booking-board` owns filters and pagination, `booking-row` renders a selectable booking, `booking-details` renders the shared desktop/mobile content, and `booking-action` uses the domain status rules. Badge presentation is shared in `booking-presentation`; responsive layout rules live in `dispatch.css`. Backend input validation also provides readable form errors.
+Dispatch components live in `src/components/dispatch`: `workspace-shell` owns navigation, `booking-board` owns filters and pagination, `booking-row` renders a selectable booking, `booking-details` renders the shared trip sheet, and `booking-action` uses the domain status rules. Badge presentation is shared in `booking-presentation`; responsive layout rules live in `dispatch.css`. Backend input validation also provides readable form errors.
 
 See [design QA](design-qa.md) for the selected reference, desktop comparison, mobile/tablet captures and verified interactions. The redesign retains Prisma, queues, tracing and the prepared Vercel import configuration.
 
@@ -101,7 +101,7 @@ npm run test:e2e
 
 Browser tests run against the seeded development database. They create fictional test trips, complete or cancel them, and leave their history available. Start the database, migrate and seed before running them. Playwright starts Next.js and the local socket service automatically if needed. Both desktop and mobile Chromium are covered. To use an existing Chrome installation, run `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`. Set `PLAYWRIGHT_BASE_URL` and `PLAYWRIGHT_SERVER_COMMAND` to target a different local port or production server.
 
-Verified locally: **144 backend unit tests**, **41 frontend unit tests**, **29 PostgreSQL integration tests**, **5 real SQS/LocalStack integration tests**, and **14 desktop/mobile browser tests** pass. The domain rules and the in-memory queue/consumer retain full line and branch coverage. The SQS adapter and Lambda handler also have focused unit tests for acknowledgement, failure and partial-batch retry behavior. A local smoke check verified failed SQS publication, later recovery through `after()`, and consumption through the bundled Lambda handler. The SAM template passed static `cfn-lint` validation; it has not been deployed to AWS.
+Verified locally: **144 backend unit tests**, **41 frontend unit tests**, **29 PostgreSQL integration tests**, **5 real SQS/LocalStack integration tests**, and **16 desktop/mobile browser tests** pass. The domain rules and the in-memory queue/consumer retain full line and branch coverage. The SQS adapter and Lambda handler also have focused unit tests for acknowledgement, failure and partial-batch retry behavior. A local smoke check verified failed SQS publication, later recovery through `after()`, and consumption through the bundled Lambda handler. The SAM template passed static `cfn-lint` validation; it has not been deployed to AWS.
 
 Run the real SQS checks after LocalStack is healthy:
 

@@ -2,7 +2,18 @@
 
 final result: passed
 
-**Comparison target and evidence**
+**Requested interaction revision**
+
+The user requested click-to-open side sheets instead of permanently visible desktop details. This intentionally supersedes the original reference's persistent panel. The original comparison history below documents the initial implementation.
+
+- Current desktop evidence: [unselected full-width queue](design/desktop-queue-sheet-revision.jpg), [opened right-side sheet](design/desktop-sheet-revision.jpg), both 1440 × 1024 CSS/image px at 1× density.
+- Current mobile evidence: [opened sheet](design/mobile-sheet-revision.jpg), 390 × 844 CSS/image px at 1× density.
+- [Combined source and revised implementation](design/comparison-sheet-revision.jpg), 2880 × 1056 with 32px labels. Typography, status colors, route hierarchy and primary action remain consistent. The full-width queue, modal backdrop and panel starting at the viewport top are intentional changes requested by the user.
+- Browser checks passed: no details or preselected booking on initial load; row click opens the sheet; Escape, close button and backdrop dismiss it; focus returns to the originating row. No desktop document overflow or browser console warnings/errors.
+- All 16 desktop/mobile Playwright tests passed, including the added open/dismiss/focus regression and the full trip lifecycle inside the sheet. All 144 backend and 41 frontend unit tests, lint, strict TypeScript and production Docker build/health checks passed. Database and queue code did not change in this revision; their integration suites were not rerun.
+- No actionable P0/P1/P2 issues found in the revision.
+
+**Original reference comparison and evidence**
 
 - Source: [selected option 1, Priority Desk](design/option-1-reference.png), the first displayed generated result.
 - Running implementation: `http://localhost:3000/`, existing production Docker app.

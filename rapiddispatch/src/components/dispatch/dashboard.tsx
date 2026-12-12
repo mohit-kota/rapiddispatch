@@ -20,7 +20,7 @@ export function Dashboard() {
   const [priority, setPriority] = useState("all");
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [mobileDetailsOpen, setMobileDetailsOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [pending, setPending] = useState<Set<string>>(new Set());
   const [actionError, setActionError] = useState("");
   const query = new URLSearchParams({
@@ -34,7 +34,7 @@ export function Dashboard() {
     ? (data.selected ??
       data.bookings?.data.find((booking) => booking.id === selectedId) ??
       null)
-    : (data.bookings?.data[0] ?? null);
+    : null;
   const activeCount = data.summary
     ? Object.entries(data.summary.counts)
         .filter(([key]) => !["completed", "cancelled"].includes(key))
@@ -42,7 +42,7 @@ export function Dashboard() {
     : null;
   function resetSelection() {
     setSelectedId(null);
-    setMobileDetailsOpen(false);
+    setDetailsOpen(false);
   }
   function changeView(next: DispatchView) {
     setView(next);
@@ -95,7 +95,7 @@ export function Dashboard() {
             toast.success("Booking created. Ready for assignment.");
             changeView("dispatch");
             setSelectedId(booking.id);
-            setMobileDetailsOpen(true);
+            setDetailsOpen(true);
             void data.refresh();
           }}
         />
@@ -171,7 +171,7 @@ export function Dashboard() {
               }}
               onDetails={(booking) => {
                 setSelectedId(booking.id);
-                setMobileDetailsOpen(true);
+                setDetailsOpen(true);
               }}
               onRefresh={() => {
                 void data.refresh();
@@ -183,8 +183,8 @@ export function Dashboard() {
             booking={selected}
             pending={selected ? pending.has(selected.id) : false}
             ambulances={data.ambulances}
-            mobileOpen={mobileDetailsOpen}
-            onClose={() => setMobileDetailsOpen(false)}
+            open={detailsOpen}
+            onClose={() => setDetailsOpen(false)}
             onAction={(id, next) => {
               void act(id, next);
             }}

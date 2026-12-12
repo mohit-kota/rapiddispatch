@@ -1,5 +1,5 @@
 "use client";
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState } from "react";
 import {
   Ambulance as AmbulanceIcon,
   Check,
@@ -30,15 +30,6 @@ import type { Ambulance, Booking, BookingStatus } from "@/lib/domain/types";
 import { cn } from "@/lib/utils";
 import { BookingAction } from "./booking-action";
 import { PriorityBadge, shortId, StatusBadge } from "./booking-presentation";
-
-const desktopQuery = "(min-width: 1280px)";
-function subscribeToDesktop(callback: () => void) {
-  const media = window.matchMedia(desktopQuery);
-  media.addEventListener("change", callback);
-  return () => media.removeEventListener("change", callback);
-}
-const isDesktop = () => window.matchMedia(desktopQuery).matches;
-const serverDesktop = () => true;
 
 function TripContent({
   booking,
@@ -228,7 +219,7 @@ export function BookingDetails({
   booking,
   pending,
   ambulances,
-  mobileOpen = false,
+  open,
   onClose,
   onAction,
   onCancel,
@@ -236,17 +227,13 @@ export function BookingDetails({
   booking: Booking | null;
   pending: boolean;
   ambulances?: Ambulance[];
-  mobileOpen?: boolean;
+  open: boolean;
   onClose: () => void;
   onAction: (id: string, status?: BookingStatus) => void;
   onCancel: (id: string) => Promise<boolean | void>;
 }) {
   const [confirm, setConfirm] = useState(false);
-  const desktop = useSyncExternalStore(
-    subscribeToDesktop,
-    isDesktop,
-    serverDesktop,
-  );
+  const returnFocus = useRef<HTMLElement | null>(null);
   const content = booking ? (
     <TripContent
       booking={booking}
@@ -255,27 +242,28 @@ export function BookingDetails({
       onAction={onAction}
       onRequestCancel={() => setConfirm(true)}
     />
-  ) : (
-    <div className="trip-panel-content flex min-h-[360px] flex-col items-center justify-center text-center">
-      <AmbulanceIcon className="mb-4 size-8 text-stone-400" />
-      <h2 className="text-lg font-semibold">Trip details</h2>
-      <p className="mt-2 max-w-60 text-sm leading-relaxed text-stone-600">
-        Select a booking to see its route, timeline and next action.
-      </p>
-    </div>
-  );
+  ) : null;
   return (
     <>
-      <aside className="trip-panel hidden xl:block" aria-label="Trip details">
-        {content}
-      </aside>
       <Sheet
-        open={!desktop && mobileOpen && !!booking}
+        open={open && !!booking}
         onOpenChange={(open) => {
           if (!open) onClose();
         }}
       >
-        <SheetContent className="w-full overflow-y-auto p-0 sm:max-w-[460px] xl:hidden">
+        <SheetContent
+          className="w-full overflow-y-auto p-0 sm:max-w-[460px]"
+          onOpenAutoFocus={() => {
+            returnFocus.current =
+              document.activeElement instanceof HTMLElement
+                ? document.activeElement
+                : null;
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            returnFocus.current?.focus();
+          }}
+        >
           <SheetHeader className="sr-only">
             <SheetTitle>Trip details</SheetTitle>
             <SheetDescription>{booking?.patientName}</SheetDescription>
