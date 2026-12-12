@@ -172,7 +172,7 @@ rapiddispatch/
   src/lib/                  Shared domain rules, validation, API client and contracts
   src/server/               Services, repositories, queue, sockets and observability
   prisma/                   ORM schema and versioned Prisma migrations
-  scripts/                  Migrations, seed, worker and smoke checks
+  scripts/                  Seed, worker and smoke checks
   tests/                    Unit, integration and browser tests
   infra/                    Optional AWS SAM queue/Lambda deployment
   compose.yaml              Complete local environment
@@ -180,9 +180,17 @@ rapiddispatch/
 DEPLOYMENT.md               Current service inventory and deployment instructions
 ```
 
-## Known limitations
+## Known gaps and improvements
 
-The app uses seeded ambulance positions and an ETA based on an assumed 25 km/h. It has no dispatcher authentication, authorization or rate limiting, and sends simulated notifications only. LocalStack queues and Jaeger traces are ephemeral. Real use would require access controls, real SMS delivery with deduplication, hosted notification infrastructure and operational monitoring.
+| Current gap                                                          | Improvement                                                                                                                                                   |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No dispatcher authentication, authorization or rate limiting         | Add login, role-based permissions, request limits and an audit trail identifying who changed each booking.                                                    |
+| Hosted notifications depend on local Docker                          | Host the queue and consumer so processing continues when the laptop is off. LocalStack queues are ephemeral in the current setup.                             |
+| SMS delivery is simulated and events can be delivered more than once | Integrate an SMS provider and deduplicate by event ID before sending.                                                                                         |
+| Failure monitoring is limited to logs and traces                     | Add alerts for pending outbox events and dead-letter messages, publication backoff and controlled message redrive.                                            |
+| Ambulance positions are seeded and ETA assumes 25 km/h               | Add live GPS and road routing to account for actual routes and traffic.                                                                                       |
+| Jaeger trace history is held in memory                               | Configure persistent trace storage and a hosted collector for cloud API spans.                                                                                |
+| Production load and connection limits have not been tested           | Load-test concurrent assignments and WebSockets; monitor database connections and consider cursor pagination and more targeted subscriptions as volume grows. |
 
 ## AI usage
 

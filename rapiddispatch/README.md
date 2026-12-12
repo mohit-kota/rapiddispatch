@@ -330,9 +330,6 @@ All mutation/query handlers use the central `route()` wrapper: input errors map 
 
 ## Known gaps and next improvements
 
-- Add dispatcher authentication, authorization, audit identity and rate limiting before any real use.
-- Add real SMS delivery with event-ID deduplication, outbox publication backoff and DLQ monitoring/redrive operations.
-- Fleet positions are seeded. ETA uses an assumed 25 km/h; road routing, live GPS and traffic are outside scope.
-- Overview metrics are all-time; the separate daily endpoint uses IST creation-day cohorts. The SQS/Lambda template is included but has not been deployed to AWS. No screen recording is included.
-- Pagination uses offsets; a larger operation may need cursors and narrower subscription topics to reduce full-board revalidation.
-- Keep the hosted database near the Vercel execution region and monitor connection limits before scaling.
+See the [known gaps and improvements](../README.md#known-gaps-and-improvements) in the main README for the current limitations and proposed changes: access controls, hosted notifications, real SMS with deduplication, failure monitoring, live fleet positions, persistent tracing and load testing.
+
+Pagination currently uses offsets and socket changes refresh the full board. Larger deployments may need cursor pagination and narrower subscription topics. Overview metrics are all-time; the daily endpoint uses IST creation-day cohorts. The SQS/Lambda template is included but has not been deployed to AWS. No screen recording is included.
