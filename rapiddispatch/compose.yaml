@@ -5,6 +5,16 @@ x-observability: &observability
   OTEL_TRACES_SAMPLER_ARG: "1"
   LOG_LEVEL: ${LOG_LEVEL:-info}
 services:
+  sqs-admin:
+    image: pacovk/sqs-admin:0.9.1
+    environment:
+      SQS_ENDPOINT_URL: http://localstack:4566
+      SQS_AWS_REGION: ap-south-1
+    ports:
+      - "127.0.0.1:3999:3999"
+    depends_on:
+      localstack:
+        condition: service_healthy
   jaeger:
     image: cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
     ports:

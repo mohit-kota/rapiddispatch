@@ -13,6 +13,7 @@ The public assignment demo uses Vercel Hobby and Neon Free in Singapore. Notific
 | Hosted app runtime logs            | Vercel                       | [Project logs](https://vercel.com/mohit-meraeventscs-projects/rapiddispatch/logs) (owner access)                                                                                             |
 | Hosted notification relay/consumer | Local Docker `hosted-worker` | Reads the Neon outbox, publishes to a dedicated LocalStack queue, and logs simulated notifications                                                                                           |
 | SQS-compatible queue and DLQ       | LocalStack on this computer  | `http://localhost:4566`; queues `rapiddispatch-hosted-notifications` and `rapiddispatch-hosted-notifications-dlq`                                                                            |
+| SQS queue dashboard                | Local SQS Admin              | [Queue dashboard](http://localhost:3999), including local/hosted-demo queues and their DLQs                                                                                                  |
 | Trace collector and viewer         | Local Jaeger                 | [Jaeger](http://localhost:16686); OTLP/HTTP on localhost 4318                                                                                                                                |
 | AWS SQS/Lambda                     | Not deployed                 | SAM template and tested Lambda bundle remain available for a later AWS deployment                                                                                                            |
 
@@ -34,7 +35,7 @@ From the application directory:
 
 ```sh
 export HOSTED_WORKER_ENV_FILE=/absolute/path/to/private/hosted-worker.env
-docker compose up -d --wait localstack jaeger
+docker compose up -d --wait localstack sqs-admin jaeger
 # Both normal and hosted-demo queues are created idempotently on LocalStack startup.
 docker compose exec -T localstack sh /etc/localstack/init/ready.d/init-sqs.sh
 docker compose -f compose.yaml -f compose.hosted-worker.yaml up -d --build hosted-worker

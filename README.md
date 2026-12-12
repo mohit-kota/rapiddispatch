@@ -23,6 +23,7 @@ This starts the app, PostgreSQL, LocalStack SQS, the notification worker, the We
 | Dispatcher          | http://localhost:3000            |
 | API documentation   | http://localhost:3000/docs       |
 | Health check        | http://localhost:3000/api/health |
+| SQS queue dashboard | http://localhost:3999            |
 | Jaeger trace viewer | http://localhost:16686           |
 
 To see simulated notifications or stop the local services:
@@ -33,6 +34,19 @@ docker compose -f rapiddispatch/compose.yaml down
 ```
 
 The database volume is preserved when services stop. Seeding is idempotent and does not reset existing trips.
+
+### Local dashboards
+
+Start the queue dashboard and trace viewer from the repository root:
+
+```sh
+docker compose -f rapiddispatch/compose.yaml up -d --wait localstack sqs-admin jaeger
+```
+
+- **[SQS dashboard](http://localhost:3999):** select `rapiddispatch-notifications` for the local app or `rapiddispatch-hosted-notifications` for the hosted app's local worker. The matching `-dlq` queues contain messages that exceeded the retry limit. Successful messages are consumed quickly, so queues may be empty. Port 4566 is the SQS API endpoint.
+- **[Jaeger tracing](http://localhost:16686):** select `rapiddispatch-api` or `rapiddispatch-worker`, then click **Find Traces**. For the hosted notification worker, select `rapiddispatch-hosted-worker`. See the [tracing guide](rapiddispatch/README.md#tracing-and-structured-logs) to generate and inspect traces.
+
+Both dashboards are local to this computer and require Docker to stay running. Jaeger trace history is cleared when its container restarts. Inspecting messages in SQS Admin briefly changes their visibility and increases their receive count.
 
 ## What the app does
 
