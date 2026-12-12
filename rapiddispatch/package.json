@@ -13,7 +13,7 @@
     "test:coverage": "vitest run --coverage",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:e2e": "playwright test",
-    "db:migrate": "tsx scripts/migrate.ts",
+    "db:migrate": "prisma migrate deploy",
     "db:seed": "tsx scripts/seed.ts",
     "worker": "tsx scripts/worker.ts",
     "check": "npm run lint && npm run typecheck && npm test",
@@ -27,7 +27,9 @@
     "test:frontend": "vitest run --config vitest.frontend.config.ts",
     "realtime": "tsx scripts/realtime.ts",
     "test:observability": "tsx scripts/check-observability.ts",
-    "test:consumer": "npm run build:consumer && node scripts/check-consumer.mjs"
+    "test:consumer": "npm run build:consumer && node scripts/check-consumer.mjs",
+    "db:migrate:dev": "prisma migrate dev",
+    "db:migrate:status": "prisma migrate status"
   },
   "dependencies": {
     "@aws-sdk/client-sqs": "^3.1189.0",

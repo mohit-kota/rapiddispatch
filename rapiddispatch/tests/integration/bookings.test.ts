@@ -65,9 +65,13 @@ async function advanceTo(status: BookingStatus) {
   return getBooking(db, booking.id);
 }
 beforeAll(() => {
-  execFileSync(process.execPath, ["--import", "tsx", "scripts/migrate.ts"], {
-    env: { ...process.env, DATABASE_URL: url },
-  });
+  execFileSync(
+    process.execPath,
+    ["node_modules/prisma/build/index.js", "migrate", "deploy"],
+    {
+      env: { ...process.env, DATABASE_URL: url },
+    },
+  );
 });
 beforeEach(async () => {
   await pool.query(

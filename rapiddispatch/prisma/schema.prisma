@@ -38,7 +38,7 @@ model Booking {
   priority            Priority
   status              String         @default("requested")
   assignedAmbulanceId String?        @map("assigned_ambulance_id") @db.Uuid
-  assignedAmbulance   Ambulance?     @relation(fields: [assignedAmbulanceId], references: [id])
+  assignedAmbulance   Ambulance?     @relation(fields: [assignedAmbulanceId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   distanceKm          Float?         @map("distance_km")
   etaMinutes          Int?           @map("eta_minutes")
   createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -52,7 +52,7 @@ model Booking {
 model StatusChange {
   id        BigInt   @id @default(autoincrement())
   bookingId String   @map("booking_id") @db.Uuid
-  booking   Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  booking   Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   status    String
   changedAt DateTime @default(now()) @map("changed_at") @db.Timestamptz(6)
 
@@ -61,7 +61,7 @@ model StatusChange {
 }
 
 model NotificationOutbox {
-  id          String    @id @db.Uuid
+  id          String    @id(map: "notification_events_pkey") @db.Uuid
   payload     Json
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   publishedAt DateTime? @map("published_at") @db.Timestamptz(6)

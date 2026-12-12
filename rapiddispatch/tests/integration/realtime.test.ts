@@ -17,9 +17,13 @@ const browsers: WebSocket[] = [];
 const frames: string[][] = [];
 
 beforeAll(async () => {
-  execFileSync(process.execPath, ["--import", "tsx", "scripts/migrate.ts"], {
-    env: { ...process.env, DATABASE_URL: url },
-  });
+  execFileSync(
+    process.execPath,
+    ["node_modules/prisma/build/index.js", "migrate", "deploy"],
+    {
+      env: { ...process.env, DATABASE_URL: url },
+    },
+  );
   await writer.connect();
   await writer.query(
     "INSERT INTO ambulances(id, vehicle_number, type, latitude, longitude) VALUES($1,$2,'BLS',17.4,78.4)",
